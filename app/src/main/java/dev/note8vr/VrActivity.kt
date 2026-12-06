@@ -41,6 +41,8 @@ class VrActivity : Activity() {
         settings = AppSettings(this)
         nativeApp = NativeBridge.nativeCreate(this)
         runtime = XrRuntime(this, nativeApp, settings)
+        runtime.onExit = { finish() }
+        runtime.onRestart = { recreateProcess() }
 
         glView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
@@ -104,7 +106,7 @@ class VrActivity : Activity() {
         menu.menu.add(0, 6, 5, if (settings.handOverlay2d) "Hide 2D hand landmarks" else "Show 2D hand landmarks")
         menu.menu.add(0, 10, 5, if (settings.handRays) "Hand rays off" else "Hand rays on")
         menu.menu.add(0, 7, 5, "Reset scene (cubes, pad)")
-        menu.menu.add(0, 8, 5, "Quick menu (palm-up)")
+        menu.menu.add(0, 8, 5, "Launcher (palm-up)")
         menu.menu.add(0, 4, 6, if (settings.useArCore) "Disable ARCore (3DoF, restart)" else "Enable ARCore (6DoF, restart)")
         menu.menu.add(0, 9, 9, "Exit")
         menu.setOnMenuItemClickListener {
@@ -116,7 +118,7 @@ class VrActivity : Activity() {
                 6 -> settings.handOverlay2d = !settings.handOverlay2d
                 10 -> settings.handRays = !settings.handRays
                 7 -> runtime.resetScene()
-                8 -> runtime.toggleQuickMenu()
+                8 -> runtime.toggleLauncher()
                 4 -> {
                     settings.useArCore = !settings.useArCore
                     recreateProcess()
@@ -137,9 +139,11 @@ class VrActivity : Activity() {
         // Re-entered after the permission dialog / ARCore install too.
         runtime.tracking.resume(this)
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) runtime.hands.start()
+        runtime.panelHost.start()
     }
 
     override fun onPause() {
+        runtime.panelHost.stop()
         glView.onPause()
         runtime.hands.stop()
         runtime.tracking.pause()
@@ -157,6 +161,7 @@ class VrActivity : Activity() {
     }
 
     override fun onDestroy() {
+        runtime.panelHost.releaseAll()
         runtime.tracking.destroy()
         super.onDestroy()
         if (nativeApp != 0L) {

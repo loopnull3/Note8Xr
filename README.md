@@ -5,7 +5,7 @@ Google Cardboard SDK로 렌즈 왜곡과 3DoF 머리 추적을 처리하고, ARC
 MediaPipe로 양손을 추적하며, Android XR과 같은 방식의 공간 UI(Home Space / Full Space,
 시선+핀치, 손 레이)로 조작합니다.
 
-> 진행 상황: **4단계 완료** (시선/손 레이 + 핀치, 직접 터치, 주먹 잡기·던지기, 손바닥 위로)
+> 진행 상황: **5단계 완료** (공간 UI 셸: Home/Full Space, Android View 패널, 런처·설정·디버그)
 
 ## 설치 (Termux)
 
@@ -62,10 +62,13 @@ app/src/main/cpp/          C++ (JNI) — GLES 3.0 렌더러
   yuv.*                    YUV_420_888 → RGBA 변환 (손 추적 입력)
 app/src/main/java/dev/note8vr/
   XrRuntime.kt             프레임 루프: 머리 포즈 → 입력 → 씬 업데이트 → draw list → 네이티브 렌더
-  xr/                      Entity / Component / SpatialEnvironment / XrScene (SceneCore와 같은 개념)
+  xr/                      Entity / Component / PanelEntity / SpatialEnvironment / XrScene / Physics
+                           (SceneCore와 같은 개념)
   input/                   SpatialPointer, InputSystem(hover/down/move/up + capture), 레티클/레이,
                            HandGestures(핀치·주먹·손바닥), HandRay(어깨 추정), DirectTouch, HandInteraction(잡기·던지기)
-  content/                 데모 큐브(잡기·던지기), 터치 패드(입력 테스트), 퀵 메뉴(손바닥 위로)
+  content/                 데모 큐브(잡기·던지기), 터치 패드(입력 테스트)
+  panel/                   PanelSurface(VirtualDisplay+Presentation → OES 텍스처), PanelHost, PanelContent
+  shell/                   Shell(Home/Full Space, 패널 배치), 런처·설정·디버그 패널(일반 Android View)
   tracking/                ARCore(Shared Camera) / Camera2 폴백, HeadPoseFusion(6DoF), 패스스루 쿼드
   hands/                   MediaPipe HandLandmarker, 2D→3D 리프팅, One Euro 필터, 예측/보간, 손 렌더
   math/                    Vec3 / Quat / Pose / Ray
@@ -124,7 +127,7 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 
 ### 4단계 — 입력 모델
 
-기본 배치: 정면 1.6m에 큐브 6개, 정면 왼쪽 아래(팔 길이)에 터치 패드. 톱니바퀴 → "Reset scene"으로 원위치.
+(5단계부터) 큐브는 Full Space에, 터치 패드는 런처의 "Input test"로 엽니다. 런처 "Reset scene"으로 원위치.
 
 기기에서 확인할 것:
 - [ ] 손등을 앞으로 하고 손을 들면 손에서 가느다란 레이가 나가고, 맞은 곳에 작은 레티클이 뜨는가.
@@ -142,9 +145,27 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - [ ] 큐브 가까이에서 주먹을 쥐면 큐브를 잡아 손을 따라오는가(회전 포함). 던지듯 휘두르며 손을 펴면
       날아가 바닥에 튕긴 뒤 평평하게 멈추는가. 멀리 있는 큐브는 레이로 가리킨 채 주먹 → 레이에 붙어 움직이고,
       손을 앞뒤로 밀고 당기면 멀어지고 가까워지는가.
-- [ ] 손바닥을 위로 펴고 0.5초 유지하면 손 위 점이 채워진 뒤 퀵 메뉴(재센터·패스스루·리셋·손 레이 토글)가
-      앞에 뜨는가. 한 번 뜬 뒤 손바닥을 계속 들고 있어도 깜빡이지 않는가.
+- [ ] 손바닥을 위로 펴고 0.5초 유지하면 손 위 점이 채워진 뒤 메뉴가 앞에 뜨는가(5단계부터는 런처 패널).
+      한 번 뜬 뒤 손바닥을 계속 들고 있어도 깜빡이지 않는가.
 - [ ] 양손을 쓰는 동안 렌더 60fps 유지.
+
+### 5단계 — 공간 UI 셸
+
+기기에서 확인할 것:
+- [ ] 시작하면 패스스루 위 정면에 런처 패널(제목, `Home Space · 6DoF · 60 fps` 상태, 3×3 타일)이 뜨고
+      글자가 읽히는가. `adb logcat -s note8vr.Panel`에 `launcher: 760x540 @200dpi on display N`.
+- [ ] 시선이나 손 레이를 타일에 올리면 타일이 밝아지고 패널 테두리가 빛나는가. 핀치(또는 박스 버튼, 손가락 직접 터치)로
+      누르면 동작하는가. 손이 떨려도 탭이 스크롤로 바뀌지 않는가.
+- [ ] Settings → 런처 왼쪽에 설정 패널. 스위치 토글, 슬라이더(핀치 유지 드래그) 조절, 목록을 위아래로 끌어 스크롤
+      (관성 포함). "Render scale"이 즉시 반영되는가. "Pinch start/release"로 핀치 감도를 맞출 수 있는가.
+- [ ] Debug → 런처 오른쪽에 디버그 패널, 값이 0.5초마다 갱신(렌더/손/카메라 fps, 추적 상태, 머리 위치, 메모리).
+- [ ] 패널 아래 막대를 잡아 끌면 패널이 따라오며 나를 향하는가. X 버튼으로 닫히는가. 오른쪽 아래 링을 끌면 커지거나
+      작아지고, 놓으면 글자 크기는 그대로인 채 내용이 다시 배치되는가.
+- [ ] Full Space → 패스스루가 하늘·바닥 그리드로 바뀌고 앞에 큐브 6개. 잡기·던지기 동작. 손바닥 위로 → 런처 →
+      Home Space로 돌아오면 패널들이 그대로 있는가.
+- [ ] Passthrough 타일이 공간별로 따로 켜고 끄는가. Recenter 후 런처가 다시 정면에 오는가.
+- [ ] Input test 타일로 4단계 터치 패드가 열리는가. Exit 타일로 종료되는가.
+- [ ] 패널 3개를 연 상태에서 렌더 60fps 유지(디버그 패널 render 값).
 
 ## Decisions
 
@@ -214,3 +235,21 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
     열고, 5단계에서 런처 패널로 바꿉니다. 손바닥 법선은 좌우 손에 따라 (검지MCP−손목)×(새끼MCP−손목) 부호를 바꿔 계산.
 28. **터치 패드**: 4단계 입력 검증용 표면. 위쪽 = 스크롤(드래그+관성), 아래쪽 = 그리기, 막대 = 이동, 모서리 = 크기.
     5단계 View 패널이 같은 이벤트 모델(DOWN/MOVE/UP + uv)을 씁니다.
+29. **패널 렌더링**: OES 텍스처 ← SurfaceTexture ← 비공개 VirtualDisplay(`OWN_CONTENT_ONLY`, 권한 불필요) ←
+    Presentation(어두운 Material 테마)에 일반 Android View를 올립니다. 1000px = 1m, 200dpi(1.25배).
+    런처 760×540px(0.76×0.54m), 설정 640×760, 디버그 600×520. 1.1–1.15m 원 위에 배치, 설정/디버그는 런처 기준
+    좌/우 40°. 모서리 둥글림·호버 테두리는 OES 셰이더에서 처리.
+30. **패널 입력**: 공간 InputEvent를 패널 픽셀 좌표의 MotionEvent(SOURCE_TOUCHSCREEN)로 바꿔 메인 스레드에서
+    Presentation decor view에 전달. 패널당 동시에 한 포인터. 누른 뒤 14px 안의 움직임은 전달하지 않아
+    (손 레이/단안 깊이 떨림) 탭이 스크롤로 바뀌지 않게 합니다. 호버는 마우스 hover 이벤트로 보내 state_hovered 배경을 씁니다.
+    포커스는 막았습니다(FOCUS_BLOCK_DESCENDANTS). 키보드(IME) 입력은 아직 지원하지 않습니다.
+31. **패널 크기 조절**: 모서리를 끄는 동안은 확대/축소로 보이고, 놓으면 같은 비율로 픽셀 크기를 바꿔
+    (VirtualDisplay.resize) 글자 크기는 유지한 채 내용이 다시 배치됩니다. 360–1400px.
+32. **Home/Full Space**: Home = 패널(설정·디버그·입력 테스트) + 패스스루(기본 켬). Full = 하늘·바닥 그리드
+    (패스스루 기본 끔) + 현재 시선 방향 앞에 큐브. 패스스루 설정은 공간별로 기억. 런처는 두 공간 모두에서 쓰는 시스템
+    패널이고, 설정/디버그를 열면 Home Space로 돌아갑니다. Recenter 후 런처를 정면에 다시 놓습니다.
+33. **SceneCore 대응**: Entity/PanelEntity/InteractableComponent/InputEvent/SpatialEnvironment는 같은 이름의
+    SceneCore 개념에, `Shell.requestFullSpaceMode/requestHomeSpaceMode`는 SceneCore의 Full/Home Space 요청에 대응.
+    패널 내용은 `PanelContent`(View 생성)로 분리되어 SceneCore PanelEntity로 옮길 때 그대로 쓸 수 있습니다.
+34. **GL 컨텍스트 재생성**: 패널 텍스처/SurfaceTexture를 다시 만들고 `VirtualDisplay.setSurface`로 새 Surface에 연결.
+    4단계 퀵 메뉴는 런처로 대체되어 삭제했습니다.

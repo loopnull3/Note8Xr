@@ -1,43 +1,46 @@
 package dev.note8vr
 
-import android.content.Context
-import dev.note8vr.content.DemoCubes
-import dev.note8vr.content.QuickMenu
-import dev.note8vr.content.TouchPad
+import android.app.Activity
 import dev.note8vr.hands.HandRenderer
 import dev.note8vr.hands.HandTracker
 import dev.note8vr.input.HandInteraction
 import dev.note8vr.input.InputSystem
 import dev.note8vr.input.PointerVisuals
-import dev.note8vr.render.Color
-import dev.note8vr.render.MeshId
 import dev.note8vr.math.Pose
 import dev.note8vr.math.Quat
 import dev.note8vr.math.Vec3
+import dev.note8vr.panel.PanelHost
 import dev.note8vr.render.DrawList
 import dev.note8vr.render.FpsCounter
 import dev.note8vr.render.NativeBridge
+import dev.note8vr.shell.Shell
+import dev.note8vr.shell.ShellActions
 import dev.note8vr.tracking.TrackingManager
 import dev.note8vr.xr.FrameContext
 import dev.note8vr.xr.XrScene
 
 /**
- * The VR runtime. Owns the scene, input and tracking, and runs the frame
- * loop on the GL thread:
- *   head pose -> input -> scene update -> draw list -> native stereo render.
+ * The VR runtime. Owns the scene, input, tracking and the system shell, and
+ * runs the frame loop on the GL thread:
+ *   head pose -> hands -> input -> scene update -> draw list -> native stereo render.
  */
-class XrRuntime(context: Context, private val nativeApp: Long, val settings: AppSettings) {
+class XrRuntime(
+    private val activity: Activity,
+    private val nativeApp: Long,
+    override val settings: AppSettings,
+) : ShellActions {
     val scene = XrScene()
     val input = InputSystem(scene)
     val renderFps = FpsCounter()
-    val tracking = TrackingManager(context, settings)
-    val hands = HandTracker(context, settings, tracking)
+    val tracking = TrackingManager(activity, settings)
+    val hands = HandTracker(activity, settings, tracking)
     val handInput = HandInteraction(scene, input, settings, hands.hands)
+    val panelHost = PanelHost(activity)
+    val shell: Shell
 
-    private val cubes: DemoCubes
-    private val touchPad = TouchPad()
-    private val quickMenu = QuickMenu()
-    private var contentPlaced = false
+    /** Set by the activity (main thread). */
+    var onExit: (() -> Unit)? = null
+    var onRestart: (() -> Unit)? = null
 
     private val drawList = DrawList()
     private val ctx = FrameContext()
@@ -47,63 +50,97 @@ class XrRuntime(context: Context, private val nativeApp: Long, val settings: App
     private val startNs = System.nanoTime()
     private var lastFrameNs = 0L
     private var lastCardboardRotation: Quat? = null
+    private var firstFrame = true
+    /** Frames left until the shell re-places its panels after a recenter. */
+    private var recenterFrames = 0
 
     @Volatile private var optionsDirty = true
     @Volatile private var eyeHeight = settings.eyeHeight
+    @Volatile private var headPosition = Vec3.ZERO
     /** Screen touch state (the VR box button presses the screen). */
     @Volatile var screenPressed = false
+
+    /** UI thread -> GL thread actions are posted here and run at the start of the next frame. */
+    private val pending = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
 
     init {
         settings.addListener {
             optionsDirty = true
             eyeHeight = settings.eyeHeight
         }
-        cubes = scene.root.addChild(DemoCubes(eyeHeight))
-        scene.root.addChild(touchPad)
-        scene.root.addChild(quickMenu)
-        quickMenu.setItems(listOf(
-            QuickMenu.Item("recenter", Color.rgb(0x5F6368), MeshId.RING) { recenter() },
-            QuickMenu.Item("passthrough", Color.rgb(0x1A73E8), MeshId.QUAD) { togglePassthrough() },
-            QuickMenu.Item("reset", Color.rgb(0xE8710A), MeshId.CUBE) { resetScene() },
-            QuickMenu.Item("rays", Color.rgb(0x188038), MeshId.CYLINDER) { settings.handRays = !settings.handRays },
-        ))
-        handInput.onPalmUp = { quickMenu.toggle(ctx.head) }
+        shell = Shell(scene, panelHost, this, eyeHeight)
+        handInput.onPalmUp = { shell.toggleLauncher(ctx.head) }
         scene.environment.passthroughDrawer = tracking::drawPassthrough
-        // Home Space default: passthrough on.
-        scene.environment.preferredPassthroughOpacity = 1f
     }
-
-    /** UI thread -> GL thread actions are posted here and run at the start of the next frame. */
-    private val pending = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
 
     fun post(action: () -> Unit) {
         pending.add(action)
     }
 
-    fun recenter() {
+    // ---- ShellActions (main thread) ---------------------------------------------------
+
+    override val isFullSpace: Boolean get() = shell.mode == Shell.Mode.FULL
+    override val isPassthroughOn: Boolean get() = shell.isPassthroughOn
+    override val isInputPadVisible: Boolean get() = shell.isInputPadVisible
+
+    override fun openSettings() = post { shell.openSettings(ctx.head) }
+    override fun openDebug() = post { shell.openDebug(ctx.head) }
+    override fun toggleFullSpace() = post { shell.toggleSpace(ctx.head) }
+    override fun togglePassthrough() = post { shell.togglePassthrough() }
+    override fun toggleInputPad() = post { shell.toggleInputPad(ctx.head) }
+    override fun closeLauncher() = post { shell.hideLauncher() }
+    fun toggleLauncher() = post { shell.toggleLauncher(ctx.head) }
+
+    override fun recenter() {
         NativeBridge.nativeRecenter(nativeApp)
-        post { tracking.recenter() }
+        post {
+            tracking.recenter()
+            handInput.body.reset()
+            recenterFrames = 3
+        }
     }
 
-    fun togglePassthrough() = post {
-        val env = scene.environment
-        env.preferredPassthroughOpacity = if (env.preferredPassthroughOpacity > 0.5f) 0f else 1f
-    }
-
-    /** Cubes back to their slots, test pad back in front of the user. */
-    fun resetScene() = post {
+    /** Cubes back to their slots, launcher (and test pad) back in front of the user. */
+    override fun resetScene() = post {
         handInput.releaseAll(ctx)
-        cubes.reset(eyeHeight)
-        touchPad.placeInFront(ctx.head, eyeHeight)
+        shell.resetScene(ctx.head, eyeHeight)
     }
 
-    fun toggleQuickMenu() = post { quickMenu.toggle(ctx.head) }
+    override fun scanViewer() = NativeBridge.nativeSwitchViewer(nativeApp)
+    override fun restartApp() = activity.runOnUiThread { onRestart?.invoke() }
+    override fun exit() = activity.runOnUiThread { onExit?.invoke() }
+
+    override fun statusLine(): String {
+        val space = if (isFullSpace) "Full Space" else "Home Space"
+        val dof = if (tracking.isSixDof) "6DoF" else "3DoF"
+        return "%s · %s · %.0f fps".format(space, dof, renderFps.fps)
+    }
+
+    override fun debugText(): String {
+        val sb = StringBuilder()
+        sb.append("render   %5.1f fps  scale %.2f  msaa %d\n".format(renderFps.fps, settings.renderScale, settings.msaa))
+        sb.append("tracking %s\n".format(tracking.statusText))
+        sb.append("camera   %5.1f fps  (%s)\n".format(tracking.cameraFps, tracking.mode.name.lowercase()))
+        val h = hands
+        sb.append("hands    %5.1f fps  %s  latency %.0f ms\n".format(h.fps, h.delegateName, h.latencyMs))
+        val l = if (h.left.isTracked) "L tracked" else "L -"
+        val r = if (h.right.isTracked) "R tracked" else "R -"
+        sb.append("         %s   %s\n".format(l, r))
+        h.lastError?.let { sb.append("         error: %s\n".format(it.take(60))) }
+        val p = headPosition
+        sb.append("head     x %+.2f  y %+.2f  z %+.2f m\n".format(p.x, p.y, p.z))
+        sb.append("space    %s · passthrough %s\n".format(if (isFullSpace) "Full" else "Home", if (isPassthroughOn) "on" else "off"))
+        val rt = Runtime.getRuntime()
+        sb.append("memory   %d / %d MB".format((rt.totalMemory() - rt.freeMemory()) shr 20, rt.maxMemory() shr 20))
+        return sb.toString()
+    }
 
     // ---- GL thread ----------------------------------------------------------
 
     fun onSurfaceCreated() {
         NativeBridge.nativeOnSurfaceCreated(nativeApp)
         tracking.onGlSurfaceCreated()
+        shell.onGlContextLost()
         optionsDirty = true
     }
 
@@ -138,10 +175,12 @@ class XrRuntime(context: Context, private val nativeApp: Long, val settings: App
         lastCardboardRotation = cardboard.rotation
         ctx.head = tracking.update(ctx, cardboard, angularSpeed)
 
-        if (!contentPlaced) {
-            contentPlaced = true
-            touchPad.placeInFront(ctx.head, eyeHeight)
+        headPosition = ctx.head.position
+        if (firstFrame) {
+            firstFrame = false
+            shell.onFirstFrame(ctx.head)
         }
+        if (recenterFrames > 0 && --recenterFrames == 0) shell.showLauncher(ctx.head)
 
         hands.update(ctx)
         handInput.update(ctx)
