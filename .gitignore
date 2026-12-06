@@ -1,0 +1,14 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+captures/
+.DS_Store
+# fetched by scripts/fetch_deps.sh
+/third_party/
+/cardboard/src/main/proto/
+/app/src/main/assets/models/
+/dist/

@@ -1,0 +1,1 @@
+-keep class dev.note8vr.render.NativeBridge { *; }

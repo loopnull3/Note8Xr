@@ -1,0 +1,104 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Cache ~/.gradle (dependencies, wrapper, build cache) for every branch.
+          cache-read-only: false
+
+      - name: Read pinned versions
+        id: pins
+        run: |
+          source scripts/deps.env
+          ndk=$(grep -E '^ndk *=' gradle/libs.versions.toml | sed -E 's/.*"(.*)"/\1/')
+          echo "cardboard=$CARDBOARD_TAG" >> "$GITHUB_OUTPUT"
+          echo "ndk=$ndk" >> "$GITHUB_OUTPUT"
+
+      - name: Cache third-party sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/cardboard
+            app/src/main/assets/models
+          key: thirdparty-${{ hashFiles('scripts/deps.env', 'patches/**') }}
+
+      - name: Fetch third-party sources (Cardboard SDK, hand model)
+        run: ./scripts/fetch_deps.sh
+
+      - name: Install pinned NDK
+        run: |
+          if [ ! -d "$ANDROID_HOME/ndk/${{ steps.pins.outputs.ndk }}" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${{ steps.pins.outputs.ndk }}" > /dev/null
+          fi
+          ls "$ANDROID_HOME/ndk"
+
+      - name: Cache native build
+        uses: actions/cache@v4
+        with:
+          path: app/.cxx
+          key: cxx-${{ steps.pins.outputs.ndk }}-${{ steps.pins.outputs.cardboard }}-${{ hashFiles('app/src/main/cpp/**') }}
+          restore-keys: |
+            cxx-${{ steps.pins.outputs.ndk }}-${{ steps.pins.outputs.cardboard }}-
+
+      - name: Build debug APK
+        run: ./gradlew --stacktrace --warning-mode=summary assembleDebug
+
+      - name: Show Cardboard SDK layout (on failure)
+        if: failure()
+        run: |
+          cd third_party/cardboard || exit 0
+          find . -path ./.git -prune -o -type d -print | grep -v -E 'unity|/ios|hellocardboard-ios' | sort | head -80
+          grep -nE '^(void|int|int32_t|bool|Cardboard[A-Za-z]+\*?|CardboardUv) [A-Za-z_]+\(' sdk/include/cardboard.h || true
+          grep -rhoE '^import (com\.google\.(zxing|android\.gms)|androidx)[^;]*' sdk | sort -u | head -40 || true
+          grep -rn 'class QrCodeCaptureActivity' sdk | head || true
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          name="note8vr-${GITHUB_REF_NAME//\//-}-${GITHUB_SHA::7}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/$name"
+          cp app/build/outputs/apk/debug/app-debug.apk dist/note8vr-debug.apk
+          ls -la dist
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: note8vr-debug
+          path: dist/note8vr-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/note8vr-debug.apk
+          generate_release_notes: true

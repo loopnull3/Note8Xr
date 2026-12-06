@@ -1,0 +1,51 @@
+package dev.note8vr
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
+
+/**
+ * Persistent user settings. Reads/writes are thread-safe (SharedPreferences);
+ * listeners are notified on the thread that changed the value.
+ */
+class AppSettings(context: Context) {
+    private val prefs: SharedPreferences = context.getSharedPreferences("note8vr", Context.MODE_PRIVATE)
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    fun addListener(l: () -> Unit) { listeners.add(l) }
+    fun removeListener(l: () -> Unit) { listeners.remove(l) }
+    private fun changed() { for (l in listeners) l() }
+
+    /** True once the viewer QR scan has been offered (first run). */
+    var viewerPrompted by bool("viewer_prompted", false)
+
+    // Rendering
+    var renderScale by float("render_scale", 0.85f)
+    var msaa by int("msaa", 4)
+    var predictionMs by float("prediction_ms", 50f)
+
+    // Space / body
+    var eyeHeight by float("eye_height", 1.4f)
+
+    private fun bool(key: String, def: Boolean) = object : ReadWriteProperty<Any, Boolean> {
+        override fun getValue(thisRef: Any, property: KProperty<*>) = prefs.getBoolean(key, def)
+        override fun setValue(thisRef: Any, property: KProperty<*>, value: Boolean) {
+            prefs.edit().putBoolean(key, value).apply(); changed()
+        }
+    }
+
+    private fun float(key: String, def: Float) = object : ReadWriteProperty<Any, Float> {
+        override fun getValue(thisRef: Any, property: KProperty<*>) = prefs.getFloat(key, def)
+        override fun setValue(thisRef: Any, property: KProperty<*>, value: Float) {
+            prefs.edit().putFloat(key, value).apply(); changed()
+        }
+    }
+
+    private fun int(key: String, def: Int) = object : ReadWriteProperty<Any, Int> {
+        override fun getValue(thisRef: Any, property: KProperty<*>) = prefs.getInt(key, def)
+        override fun setValue(thisRef: Any, property: KProperty<*>, value: Int) {
+            prefs.edit().putInt(key, value).apply(); changed()
+        }
+    }
+}
