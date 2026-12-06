@@ -2,10 +2,15 @@ package dev.note8vr
 
 import android.content.Context
 import dev.note8vr.content.DemoCubes
+import dev.note8vr.content.QuickMenu
+import dev.note8vr.content.TouchPad
 import dev.note8vr.hands.HandRenderer
 import dev.note8vr.hands.HandTracker
+import dev.note8vr.input.HandInteraction
 import dev.note8vr.input.InputSystem
 import dev.note8vr.input.PointerVisuals
+import dev.note8vr.render.Color
+import dev.note8vr.render.MeshId
 import dev.note8vr.math.Pose
 import dev.note8vr.math.Quat
 import dev.note8vr.math.Vec3
@@ -27,6 +32,12 @@ class XrRuntime(context: Context, private val nativeApp: Long, val settings: App
     val renderFps = FpsCounter()
     val tracking = TrackingManager(context, settings)
     val hands = HandTracker(context, settings, tracking)
+    val handInput = HandInteraction(scene, input, settings, hands.hands)
+
+    private val cubes: DemoCubes
+    private val touchPad = TouchPad()
+    private val quickMenu = QuickMenu()
+    private var contentPlaced = false
 
     private val drawList = DrawList()
     private val ctx = FrameContext()
@@ -47,7 +58,16 @@ class XrRuntime(context: Context, private val nativeApp: Long, val settings: App
             optionsDirty = true
             eyeHeight = settings.eyeHeight
         }
-        scene.root.addChild(DemoCubes(eyeHeight))
+        cubes = scene.root.addChild(DemoCubes(eyeHeight))
+        scene.root.addChild(touchPad)
+        scene.root.addChild(quickMenu)
+        quickMenu.setItems(listOf(
+            QuickMenu.Item("recenter", Color.rgb(0x5F6368), MeshId.RING) { recenter() },
+            QuickMenu.Item("passthrough", Color.rgb(0x1A73E8), MeshId.QUAD) { togglePassthrough() },
+            QuickMenu.Item("reset", Color.rgb(0xE8710A), MeshId.CUBE) { resetScene() },
+            QuickMenu.Item("rays", Color.rgb(0x188038), MeshId.CYLINDER) { settings.handRays = !settings.handRays },
+        ))
+        handInput.onPalmUp = { quickMenu.toggle(ctx.head) }
         scene.environment.passthroughDrawer = tracking::drawPassthrough
         // Home Space default: passthrough on.
         scene.environment.preferredPassthroughOpacity = 1f
@@ -69,6 +89,15 @@ class XrRuntime(context: Context, private val nativeApp: Long, val settings: App
         val env = scene.environment
         env.preferredPassthroughOpacity = if (env.preferredPassthroughOpacity > 0.5f) 0f else 1f
     }
+
+    /** Cubes back to their slots, test pad back in front of the user. */
+    fun resetScene() = post {
+        handInput.releaseAll(ctx)
+        cubes.reset(eyeHeight)
+        touchPad.placeInFront(ctx.head, eyeHeight)
+    }
+
+    fun toggleQuickMenu() = post { quickMenu.toggle(ctx.head) }
 
     // ---- GL thread ----------------------------------------------------------
 
@@ -109,18 +138,24 @@ class XrRuntime(context: Context, private val nativeApp: Long, val settings: App
         lastCardboardRotation = cardboard.rotation
         ctx.head = tracking.update(ctx, cardboard, angularSpeed)
 
+        if (!contentPlaced) {
+            contentPlaced = true
+            touchPad.placeInFront(ctx.head, eyeHeight)
+        }
+
         hands.update(ctx)
+        handInput.update(ctx)
 
         input.gaze.isActive = true
-        input.gaze.isPressed = screenPressed
+        input.gaze.isPressed = screenPressed || handInput.gazePinched
         input.update(ctx)
         scene.update(ctx)
 
         drawList.clear()
         scene.draw(drawList, ctx)
-        for (h in hands.hands) {
-            HandRenderer.draw(drawList, h)
-            if (settings.handOverlay2d) HandRenderer.drawOverlay2d(drawList, h, settings.passthroughDepth)
+        handInput.draw(drawList, ctx)
+        if (settings.handOverlay2d) {
+            for (h in hands.hands) HandRenderer.drawOverlay2d(drawList, h, settings.passthroughDepth)
         }
         PointerVisuals.drawReticle(drawList, ctx, input.gaze)
 

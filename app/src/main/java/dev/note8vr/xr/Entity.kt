@@ -128,7 +128,13 @@ open class Entity(val name: String = "entity") {
     }
 }
 
-/** Receives [InputEvent]s targeted at its entity (SceneCore InteractableComponent). */
-class InteractableComponent(private val listener: (Entity, InputEvent) -> Unit) : Component {
+/**
+ * Receives [InputEvent]s targeted at its entity (SceneCore InteractableComponent).
+ * [acceptsDirectTouch]: a [Collider.Quad] that can be poked with the index fingertip.
+ */
+class InteractableComponent(
+    val acceptsDirectTouch: Boolean = false,
+    private val listener: (Entity, InputEvent) -> Unit,
+) : Component {
     fun dispatch(entity: Entity, event: InputEvent) = listener(entity, event)
 }

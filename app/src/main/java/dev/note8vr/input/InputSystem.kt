@@ -15,6 +15,8 @@ class SpatialPointer(val source: InputEvent.Source, val pointer: InputEvent.Poin
     var isActive = false
     var ray = Ray(Vec3.ZERO, Vec3.FORWARD)
     var isPressed = false
+    /** When set, only this entity is hit-tested (direct touch pins the pointer to one panel). */
+    var targetOverride: Entity? = null
     var hover: HitResult? = null
         internal set
     /** Entity that received DOWN and keeps receiving MOVE until UP. */
@@ -35,6 +37,9 @@ class InputSystem(private val scene: XrScene) {
 
     fun addPointer(p: SpatialPointer) { pointers.add(p) }
 
+    /** True if any pointer currently holds [entity] captured (pressed on it). */
+    fun isCaptured(entity: Entity) = pointers.any { it.captured === entity }
+
     fun update(ctx: FrameContext) {
         // Head gaze always follows the head.
         gaze.ray = Ray(ctx.head.position, ctx.head.forward)
@@ -54,10 +59,11 @@ class InputSystem(private val scene: XrScene) {
         }
 
         val captured = p.captured
-        val hit = if (captured != null) {
-            captured.hitTest(p.ray) ?: projectOnto(captured, p.ray)
-        } else {
-            scene.hitTest(p.ray)
+        val override = p.targetOverride
+        val hit = when {
+            captured != null -> captured.hitTest(p.ray) ?: projectOnto(captured, p.ray)
+            override != null -> override.hitTest(p.ray)
+            else -> scene.hitTest(p.ray)
         }
         p.hover = hit
 

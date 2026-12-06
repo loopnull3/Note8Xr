@@ -47,6 +47,18 @@ class AppSettings(context: Context) {
     /** Extra extrapolation of hand motion beyond the newest result (ms). */
     var handPredictionMs by float("hand_prediction_ms", 30f)
 
+    // Input
+    /** Thumb tip to index tip distance that starts a pinch (cm). */
+    var pinchEnterCm by float("pinch_enter_cm", 2.0f)
+    /** Distance that ends a pinch (cm); larger than enter = hysteresis. */
+    var pinchExitCm by float("pinch_exit_cm", 3.5f)
+    var handRays by bool("hand_rays", true)
+    /** A pinch while the hand ray points at nothing selects what the head gaze points at. */
+    var gazePinch by bool("gaze_pinch", true)
+    var directTouch by bool("direct_touch", true)
+    var fistGrab by bool("fist_grab", true)
+    var palmUpLauncher by bool("palm_up_launcher", true)
+
     // Passthrough
     /** Distance at which the camera image is placed (m). */
     var passthroughDepth by float("passthrough_depth", 2.5f)

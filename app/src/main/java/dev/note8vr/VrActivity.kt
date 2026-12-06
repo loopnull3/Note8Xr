@@ -102,6 +102,9 @@ class VrActivity : Activity() {
         menu.menu.add(0, 3, 2, "Passthrough on/off")
         menu.menu.add(0, 5, 4, if (settings.handTracking) "Hand tracking off" else "Hand tracking on")
         menu.menu.add(0, 6, 5, if (settings.handOverlay2d) "Hide 2D hand landmarks" else "Show 2D hand landmarks")
+        menu.menu.add(0, 10, 5, if (settings.handRays) "Hand rays off" else "Hand rays on")
+        menu.menu.add(0, 7, 5, "Reset scene (cubes, pad)")
+        menu.menu.add(0, 8, 5, "Quick menu (palm-up)")
         menu.menu.add(0, 4, 6, if (settings.useArCore) "Disable ARCore (3DoF, restart)" else "Enable ARCore (6DoF, restart)")
         menu.menu.add(0, 9, 9, "Exit")
         menu.setOnMenuItemClickListener {
@@ -111,6 +114,9 @@ class VrActivity : Activity() {
                 3 -> runtime.togglePassthrough()
                 5 -> settings.handTracking = !settings.handTracking
                 6 -> settings.handOverlay2d = !settings.handOverlay2d
+                10 -> settings.handRays = !settings.handRays
+                7 -> runtime.resetScene()
+                8 -> runtime.toggleQuickMenu()
                 4 -> {
                     settings.useArCore = !settings.useArCore
                     recreateProcess()
