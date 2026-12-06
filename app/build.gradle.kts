@@ -103,4 +103,5 @@ kotlin {
 
 dependencies {
     implementation(project(":cardboard"))
+    implementation(libs.arcore)
 }

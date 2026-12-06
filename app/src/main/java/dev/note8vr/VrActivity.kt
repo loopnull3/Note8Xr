@@ -1,6 +1,8 @@
 package dev.note8vr
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.opengl.GLSurfaceView
 import android.os.Build
@@ -38,7 +40,7 @@ class VrActivity : Activity() {
 
         settings = AppSettings(this)
         nativeApp = NativeBridge.nativeCreate(this)
-        runtime = XrRuntime(nativeApp, settings)
+        runtime = XrRuntime(this, nativeApp, settings)
 
         glView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
@@ -65,7 +67,23 @@ class VrActivity : Activity() {
         if (!settings.viewerPrompted) {
             // First run: scan the VR box QR code. If skipped, Cardboard v1 parameters are used.
             settings.viewerPrompted = true
+            skipPermissionRequestOnce = true
             NativeBridge.nativeSwitchViewer(nativeApp)
+        }
+    }
+
+    private var skipPermissionRequestOnce = false
+    private var permissionRequested = false
+
+    /** Asks for the camera once per launch (ARCore, passthrough and hands need it). */
+    private fun ensureCameraPermission() {
+        if (skipPermissionRequestOnce) {
+            skipPermissionRequestOnce = false
+            return
+        }
+        if (!permissionRequested && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            permissionRequested = true
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
         }
     }
 
@@ -81,11 +99,18 @@ class VrActivity : Activity() {
         val menu = PopupMenu(this, anchor)
         menu.menu.add(0, 1, 0, "Scan viewer QR code")
         menu.menu.add(0, 2, 1, "Recenter")
+        menu.menu.add(0, 3, 2, "Passthrough on/off")
+        menu.menu.add(0, 4, 3, if (settings.useArCore) "Disable ARCore (3DoF, restart)" else "Enable ARCore (6DoF, restart)")
         menu.menu.add(0, 9, 9, "Exit")
         menu.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> NativeBridge.nativeSwitchViewer(nativeApp)
-                2 -> NativeBridge.nativeRecenter(nativeApp)
+                2 -> runtime.recenter()
+                3 -> runtime.togglePassthrough()
+                4 -> {
+                    settings.useArCore = !settings.useArCore
+                    recreateProcess()
+                }
                 9 -> finish()
             }
             true
@@ -98,15 +123,29 @@ class VrActivity : Activity() {
         hideSystemUi()
         NativeBridge.nativeOnResume(nativeApp)
         glView.onResume()
+        ensureCameraPermission()
+        // Re-entered after the permission dialog / ARCore install too.
+        runtime.tracking.resume(this)
     }
 
     override fun onPause() {
         glView.onPause()
+        runtime.tracking.pause()
         NativeBridge.nativeOnPause(nativeApp)
         super.onPause()
     }
 
+    /** Restarts the app so backend changes (ARCore on/off) take effect. */
+    private fun recreateProcess() {
+        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
+        finish()
+        Runtime.getRuntime().exit(0)
+    }
+
     override fun onDestroy() {
+        runtime.tracking.destroy()
         super.onDestroy()
         if (nativeApp != 0L) {
             NativeBridge.nativeDestroy(nativeApp)
@@ -138,4 +177,8 @@ class VrActivity : Activity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val REQUEST_CAMERA = 1
+    }
 }

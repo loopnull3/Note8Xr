@@ -28,6 +28,20 @@ class AppSettings(context: Context) {
     // Space / body
     var eyeHeight by float("eye_height", 1.4f)
 
+    // Tracking
+    /** Use ARCore for 6DoF (needs restart). Off = 3DoF with Camera2. */
+    var useArCore by bool("use_arcore", true)
+    var autoFocus by bool("auto_focus", true)
+    var positionPrediction by bool("position_prediction", true)
+    /** Head center (between the eyes) in the rear camera frame: x right, y up, z towards the user (m). */
+    var camOffsetX by float("cam_offset_x", 0.069f)
+    var camOffsetY by float("cam_offset_y", 0.0f)
+    var camOffsetZ by float("cam_offset_z", 0.09f)
+
+    // Passthrough
+    /** Distance at which the camera image is placed (m). */
+    var passthroughDepth by float("passthrough_depth", 2.5f)
+
     private fun bool(key: String, def: Boolean) = object : ReadWriteProperty<Any, Boolean> {
         override fun getValue(thisRef: Any, property: KProperty<*>) = prefs.getBoolean(key, def)
         override fun setValue(thisRef: Any, property: KProperty<*>, value: Boolean) {

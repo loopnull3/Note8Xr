@@ -16,6 +16,9 @@
         android:largeHeap="true"
         android:theme="@style/Theme.Note8Vr">
 
+        <!-- ARCore is optional: without it the app runs in 3DoF. -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+
         <activity
             android:name=".VrActivity"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboard|navigation"

@@ -5,7 +5,7 @@ Google Cardboard SDK로 렌즈 왜곡과 3DoF 머리 추적을 처리하고, ARC
 MediaPipe로 양손을 추적하며, Android XR과 같은 방식의 공간 UI(Home Space / Full Space,
 시선+핀치, 손 레이)로 조작합니다.
 
-> 진행 상황: **1단계 완료** (Cardboard 스테레오 + 3DoF + QR 스캔, 큐브 씬)
+> 진행 상황: **2단계 완료** (ARCore 6DoF + Shared Camera 패스스루)
 
 ## 설치 (Termux)
 
@@ -64,6 +64,7 @@ app/src/main/java/dev/note8vr/
   XrRuntime.kt             프레임 루프: 머리 포즈 → 입력 → 씬 업데이트 → draw list → 네이티브 렌더
   xr/                      Entity / Component / SpatialEnvironment / XrScene (SceneCore와 같은 개념)
   input/                   SpatialPointer, InputSystem(hover/down/move/up + capture), 레티클/레이
+  tracking/                ARCore(Shared Camera) / Camera2 폴백, HeadPoseFusion(6DoF), 패스스루 쿼드
   math/                    Vec3 / Quat / Pose / Ray
   render/                  NativeBridge(JNI), DrawList, VrRenderer
 cardboard/                 Cardboard SDK의 Java/proto 부분을 빌드하는 Gradle 모듈
@@ -87,6 +88,21 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - [ ] 하단 톱니바퀴 → "Scan viewer QR code"로 다시 스캔 가능, "Recenter"로 정면 재설정.
 - [ ] `adb logcat -s note8vr`에 `Eye targets ... msaa=4`, GL 정보가 찍히는가. 60fps 유지되는가.
 
+### 2단계 — ARCore 6DoF + 패스스루
+
+기기에서 확인할 것:
+- [ ] 카메라 권한 요청 후(필요하면 "Google Play 서비스(AR)" 설치 화면) 패스스루가 배경으로 보이는가.
+- [ ] 패스스루가 거꾸로/좌우 반전되지 않고, 실제 물체 크기와 비슷한 배율로 보이는가
+      (카메라 화각만큼 가운데 영역에만 보이는 것이 정상).
+- [ ] 앞뒤·좌우로 걸으면 큐브에 가까워지거나 돌아가 볼 수 있는가(6DoF). 큐브가 방 안에 고정돼 보이는가.
+- [ ] 고개를 빠르게 돌렸다가 멈춘 뒤 몇 초 지나도 큐브가 원래 방향에 머무는가(Cardboard/ARCore yaw 정렬).
+- [ ] 카메라를 손으로 가리면(트래킹 상실) 위치가 멈추고 회전은 계속되며, 손을 떼면 튐 없이 이어지는가.
+- [ ] 톱니바퀴 → "Passthrough on/off"로 하늘/그리드와 패스스루가 페이드 전환되는가.
+- [ ] 톱니바퀴 → "Disable ARCore"로 재시작하면 3DoF + Camera2 패스스루로 동작하는가.
+- [ ] `adb logcat -s note8vr.ArCore note8vr.Tracking`: `Camera config: image 640x480 ...`,
+      `ARCore resumed (app image stream: true)`가 찍히는가. `false`면 3번째 스트림이 거부된 것
+      (패스스루·6DoF는 동작, 손 추적용 ImageReader만 없음).
+
 ## Decisions
 
 모호한 부분은 아래처럼 결정했습니다.
@@ -107,3 +123,16 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 7. **월드 좌표**: Y-up, 원점은 바닥. 머리 높이 기본 1.4m(설정에서 변경). -Z가 정면.
 8. **Cardboard 버튼**: 화면 터치 down/up을 시선 포인터의 press/release로 사용(드래그 가능).
 9. **오버레이 UI**: Cardboard 앱처럼 화면 중앙 구분선과 하단 톱니바퀴(QR 재스캔, 재센터, 종료).
+10. **머리 위치/회전 융합**: 회전은 항상 Cardboard(저지연, 50ms 예측). 위치는 ARCore 물리 카메라
+    포즈에 카메라→머리 extrinsic(기본 x=+6.9cm, y=0, z=+9cm, 카메라 GL 좌표: x 오른쪽, y 위, z 사용자 쪽;
+    Note8 후면 카메라가 가로 모드에서 화면 왼쪽 뒤에 있음)을 더한 값입니다. 두 좌표계 yaw 차이는
+    머리가 느리게 돌 때(<25°/s)만 시정수 2.5s로 추적하고, 25° 넘게 어긋나면(재센터·재위치추정) 즉시 맞춥니다.
+11. **위치 예측**: ARCore 프레임 속도(지수 평활)로 렌더 시점까지(최대 100ms) 외삽. 설정에서 끌 수 있음.
+    한 프레임에 30cm 넘게 튀면 연속성 보정으로 흡수.
+12. **패스스루**: 카메라 텍스처를 촬영 순간의 카메라 포즈 앞 2.5m(설정)에 월드 고정 쿼드로 그립니다.
+    CPU 이미지(4:3)와 GPU 텍스처(16:9)의 크롭 차이는 `transformCoordinates2d`로 계산.
+    시차 없는 단일 평면이라 가까운 물체는 양안 깊이가 맞지 않습니다(알려진 한계).
+13. **ARCore 설정**: 30fps, 640x480 CPU 이미지 + 가장 작은 GPU 텍스처, 평면 감지·조명 추정·깊이 끔(CPU 절약),
+    초점 AUTO(손이 가까워서). 바닥은 감지하지 않고 시작 머리 높이 기준(1.4m)으로 둡니다.
+14. **세 번째 스트림 실패 시**: 캡처 세션 구성이 실패하면 앱 ImageReader 없이 다시 열어 6DoF/패스스루는 유지.
+15. **폴백**: ARCore 미지원/설치 거부/세션 생성 실패 → Camera2(텍스처 1280x720 + YUV 640x480) + 3DoF.

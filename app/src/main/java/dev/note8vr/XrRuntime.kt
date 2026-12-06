@@ -1,5 +1,6 @@
 package dev.note8vr
 
+import android.content.Context
 import dev.note8vr.content.DemoCubes
 import dev.note8vr.input.InputSystem
 import dev.note8vr.input.PointerVisuals
@@ -9,6 +10,7 @@ import dev.note8vr.math.Vec3
 import dev.note8vr.render.DrawList
 import dev.note8vr.render.FpsCounter
 import dev.note8vr.render.NativeBridge
+import dev.note8vr.tracking.TrackingManager
 import dev.note8vr.xr.FrameContext
 import dev.note8vr.xr.XrScene
 
@@ -17,10 +19,11 @@ import dev.note8vr.xr.XrScene
  * loop on the GL thread:
  *   head pose -> input -> scene update -> draw list -> native stereo render.
  */
-class XrRuntime(private val nativeApp: Long, val settings: AppSettings) {
+class XrRuntime(context: Context, private val nativeApp: Long, val settings: AppSettings) {
     val scene = XrScene()
     val input = InputSystem(scene)
     val renderFps = FpsCounter()
+    val tracking = TrackingManager(context, settings)
 
     private val drawList = DrawList()
     private val ctx = FrameContext()
@@ -29,6 +32,7 @@ class XrRuntime(private val nativeApp: Long, val settings: AppSettings) {
     private val clearColor = FloatArray(4)
     private val startNs = System.nanoTime()
     private var lastFrameNs = 0L
+    private var lastCardboardRotation: Quat? = null
 
     @Volatile private var optionsDirty = true
     @Volatile private var eyeHeight = settings.eyeHeight
@@ -41,20 +45,43 @@ class XrRuntime(private val nativeApp: Long, val settings: AppSettings) {
             eyeHeight = settings.eyeHeight
         }
         scene.root.addChild(DemoCubes(eyeHeight))
+        scene.environment.passthroughDrawer = tracking::drawPassthrough
+        // Home Space default: passthrough on.
+        scene.environment.preferredPassthroughOpacity = 1f
+    }
+
+    /** UI thread -> GL thread actions are posted here and run at the start of the next frame. */
+    private val pending = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
+
+    fun post(action: () -> Unit) {
+        pending.add(action)
+    }
+
+    fun recenter() {
+        NativeBridge.nativeRecenter(nativeApp)
+        post { tracking.recenter() }
+    }
+
+    fun togglePassthrough() = post {
+        val env = scene.environment
+        env.preferredPassthroughOpacity = if (env.preferredPassthroughOpacity > 0.5f) 0f else 1f
     }
 
     // ---- GL thread ----------------------------------------------------------
 
     fun onSurfaceCreated() {
         NativeBridge.nativeOnSurfaceCreated(nativeApp)
+        tracking.onGlSurfaceCreated()
         optionsDirty = true
     }
 
     fun onSurfaceChanged(width: Int, height: Int) {
         NativeBridge.nativeOnSurfaceChanged(nativeApp, width, height)
+        tracking.onSurfaceChanged(width, height)
     }
 
     fun onDrawFrame() {
+        while (true) (pending.poll() ?: break).invoke()
         if (optionsDirty) {
             optionsDirty = false
             NativeBridge.nativeSetRenderOptions(
@@ -71,9 +98,13 @@ class XrRuntime(private val nativeApp: Long, val settings: AppSettings) {
         ctx.frameIndex++
         ctx.predictedTimeNs = predictedNs
 
-        // 3DoF: Cardboard rotation (+ its neck model offset), standing on the floor origin.
+        // Cardboard: low-latency rotation (+ neck model). TrackingManager adds
+        // the ARCore position (6DoF) or keeps 3DoF.
         val cardboard = Pose(Vec3.of(poseOut, 0), Quat.of(poseOut, 3))
-        ctx.head = Pose(cardboard.position + Vec3(0f, eyeHeight, 0f), cardboard.rotation)
+        val prevRot = lastCardboardRotation
+        val angularSpeed = if (prevRot != null && ctx.dt > 0f) prevRot.angleTo(cardboard.rotation) / ctx.dt else 0f
+        lastCardboardRotation = cardboard.rotation
+        ctx.head = tracking.update(ctx, cardboard, angularSpeed)
 
         input.gaze.isActive = true
         input.gaze.isPressed = screenPressed
