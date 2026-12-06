@@ -59,6 +59,14 @@ class AppSettings(context: Context) {
     var fistGrab by bool("fist_grab", true)
     var palmUpLauncher by bool("palm_up_launcher", true)
 
+    // System
+    /** Root: CPU/GPU governors to performance during the session (restored on exit). */
+    var rootPerformance by bool("root_performance", true)
+    /** Root: screen timeout off, auto-brightness off, 60 Hz during the session (restored on exit). */
+    var rootDisplay by bool("root_display", true)
+    /** Lower hand tracking rate/resolution and render quality when the device gets hot. */
+    var thermalAutoDegrade by bool("thermal_auto_degrade", true)
+
     // Passthrough
     /** Distance at which the camera image is placed (m). */
     var passthroughDepth by float("passthrough_depth", 2.5f)

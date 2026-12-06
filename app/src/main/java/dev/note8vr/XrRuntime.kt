@@ -15,6 +15,8 @@ import dev.note8vr.render.FpsCounter
 import dev.note8vr.render.NativeBridge
 import dev.note8vr.shell.Shell
 import dev.note8vr.shell.ShellActions
+import dev.note8vr.system.RootController
+import dev.note8vr.system.ThermalMonitor
 import dev.note8vr.tracking.TrackingManager
 import dev.note8vr.xr.FrameContext
 import dev.note8vr.xr.XrScene
@@ -37,6 +39,8 @@ class XrRuntime(
     val handInput = HandInteraction(scene, input, settings, hands.hands)
     val panelHost = PanelHost(activity)
     val shell: Shell
+    val root = RootController(activity, settings)
+    val thermal = ThermalMonitor(activity)
 
     /** Set by the activity (main thread). */
     var onExit: (() -> Unit)? = null
@@ -55,6 +59,11 @@ class XrRuntime(
     private var recenterFrames = 0
 
     @Volatile private var optionsDirty = true
+    /** Thermal limits on top of the user's render settings. */
+    @Volatile private var renderScaleCap = 1f
+    @Volatile private var msaaCap = 4
+    private var lastRootRefresh = 0L
+    private var lastThermalSetting = settings.thermalAutoDegrade
     @Volatile private var eyeHeight = settings.eyeHeight
     @Volatile private var headPosition = Vec3.ZERO
     /** Screen touch state (the VR box button presses the screen). */
@@ -67,7 +76,12 @@ class XrRuntime(
         settings.addListener {
             optionsDirty = true
             eyeHeight = settings.eyeHeight
+            if (settings.thermalAutoDegrade != lastThermalSetting) {
+                lastThermalSetting = settings.thermalAutoDegrade
+                applyThermal(thermal.level)
+            }
         }
+        thermal.onLevelChanged = { applyThermal(it) }
         shell = Shell(scene, panelHost, this, eyeHeight)
         handInput.onPalmUp = { shell.toggleLauncher(ctx.head) }
         scene.environment.passthroughDrawer = tracking::drawPassthrough
@@ -75,6 +89,16 @@ class XrRuntime(
 
     fun post(action: () -> Unit) {
         pending.add(action)
+    }
+
+    /** Applies the limits of a thermal level (or none when auto-degrade is off). */
+    private fun applyThermal(level: ThermalMonitor.Level) {
+        val l = if (settings.thermalAutoDegrade) level else ThermalMonitor.Level.NORMAL
+        hands.maxFps = l.handFps
+        hands.halfResolution = l.handHalfRes
+        renderScaleCap = l.renderScaleCap
+        msaaCap = l.msaaCap
+        optionsDirty = true
     }
 
     // ---- ShellActions (main thread) ---------------------------------------------------
@@ -130,9 +154,33 @@ class XrRuntime(
         val p = headPosition
         sb.append("head     x %+.2f  y %+.2f  z %+.2f m\n".format(p.x, p.y, p.z))
         sb.append("space    %s · passthrough %s\n".format(if (isFullSpace) "Full" else "Home", if (isPassthroughOn) "on" else "off"))
+        val th = thermal
+        sb.append("thermal  %s  battery %.1f°C  soc %.0f°C (%s)\n".format(
+            th.level.name, th.batteryC, th.socC, th.socZone))
+        if (th.level != ThermalMonitor.Level.NORMAL && settings.thermalAutoDegrade) {
+            sb.append("         limits: hands %.0f fps%s, scale ≤%.2f, msaa ≤%d\n".format(
+                th.level.handFps, if (th.level.handHalfRes) " half-res" else "", th.level.renderScaleCap, th.level.msaaCap))
+        }
+        sb.append("governor %s\n".format(root.governorSummary))
+        sb.append("root     %s\n".format(rootStatus()))
         val rt = Runtime.getRuntime()
         sb.append("memory   %d / %d MB".format((rt.totalMemory() - rt.freeMemory()) shr 20, rt.maxMemory() shr 20))
+        val now = System.nanoTime()
+        if (now - lastRootRefresh > 3_000_000_000L) {
+            lastRootRefresh = now
+            root.refreshSummary()
+        }
         return sb.toString()
+    }
+
+    override fun rootStatus(): String = when (root.state) {
+        RootController.State.UNKNOWN -> "checking…"
+        RootController.State.UNAVAILABLE -> "not available (root options disabled)"
+        RootController.State.AVAILABLE -> buildString {
+            append("available")
+            append(if (root.applied) " · session tweaks applied" else " · nothing applied")
+            root.lastError?.let { append(" · error: ").append(it.take(40)) }
+        }
     }
 
     // ---- GL thread ----------------------------------------------------------
@@ -154,7 +202,8 @@ class XrRuntime(
         if (optionsDirty) {
             optionsDirty = false
             NativeBridge.nativeSetRenderOptions(
-                nativeApp, settings.renderScale, settings.msaa, (settings.predictionMs * 1e6f).toLong(),
+                nativeApp, minOf(settings.renderScale, renderScaleCap), minOf(settings.msaa, msaaCap),
+                (settings.predictionMs * 1e6f).toLong(),
             )
         }
         val predictedNs = NativeBridge.nativeBeginFrame(nativeApp, poseOut)

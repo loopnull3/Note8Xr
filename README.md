@@ -5,7 +5,23 @@ Google Cardboard SDK로 렌즈 왜곡과 3DoF 머리 추적을 처리하고, ARC
 MediaPipe로 양손을 추적하며, Android XR과 같은 방식의 공간 UI(Home Space / Full Space,
 시선+핀치, 손 레이)로 조작합니다.
 
-> 진행 상황: **5단계 완료** (공간 UI 셸: Home/Full Space, Android View 패널, 런처·설정·디버그)
+> 진행 상황: **6단계 모두 완료** — 스테레오/3DoF/QR → ARCore 6DoF·패스스루 → 양손 3D 추적 → 입력 모델 →
+> 공간 UI 셸 → 루트 옵션·디버그 HUD·발열 대응. 각 단계의 "기기에서 확인할 것"은 아래에 있습니다.
+
+## 조작법
+
+| 동작 | 방법 |
+|---|---|
+| 선택(시선) | 보는 곳의 레티클 + 엄지·검지 핀치(손 레이가 아무것도 안 가리킬 때) 또는 VR 박스 버튼 |
+| 선택(손 레이) | 손등을 앞으로 해서 손을 들면 레이가 나옴 → 가리키고 핀치 |
+| 드래그·스크롤 | 핀치(또는 버튼)를 유지한 채 이동 |
+| 직접 터치 | 가까운 패널을 검지 끝으로 누름(10cm 안에서 링 커서 표시) |
+| 잡기·던지기 | 큐브 근처에서 주먹(먼 큐브는 레이로 가리킨 채 주먹) → 휘두르며 손을 펴기 |
+| 런처 | 손바닥을 위로 0.5초 / 화면 하단 톱니바퀴 → "Launcher" |
+| 패널 이동·크기·닫기 | 패널 아래 막대 끌기 / 오른쪽 아래 링 끌기 / 막대 옆 X |
+| Home ↔ Full Space | 런처의 "Full Space" / "Home Space" 타일 |
+
+모든 설정(핀치 거리, 카메라 오프셋, 손바닥 폭, 렌더 배율, 루트 옵션 등)은 런처 → Settings 패널에서 바꿉니다.
 
 ## 설치 (Termux)
 
@@ -46,8 +62,11 @@ su -c pm install -r -d ~/note8vr.apk
 - 모든 브랜치 push → `assembleDebug` → artifact `note8vr-debug` 업로드
 - `v*` 태그 push → 같은 APK를 GitHub Release에 첨부
 - 캐시: Gradle(setup-gradle), Cardboard SDK 소스·손 모델(`third_party`), CMake 빌드(`app/.cxx`)
-- 고정 버전: Gradle 8.11.1(wrapper), AGP 8.7.3, Kotlin 2.0.21, NDK 27.2.12479018, CMake 3.22.1
-  (`gradle/libs.versions.toml`), Cardboard SDK 태그(`scripts/deps.env`)
+- 고정 버전: Gradle 8.11.1(wrapper), AGP 8.7.3, Kotlin 2.0.21, NDK 27.2.12479018, CMake 3.22.1,
+  ARCore 1.46.0, MediaPipe tasks-vision 0.10.20, libsu 6.0.0 (`gradle/libs.versions.toml`),
+  Cardboard SDK 태그 v1.26.0·손 모델 URL(`scripts/deps.env`)
+- APK 검증(`scripts/verify_apk.sh`): 매니페스트의 모든 Activity 클래스가 dex에 있는지, 네이티브 라이브러리와
+  손 모델이 들어 있는지 확인
 
 `scripts/fetch_deps.sh`가 Cardboard SDK 소스를 고정 태그로 `third_party/cardboard`에 받고
 손 추적 모델을 `app/src/main/assets/models`에 받습니다(둘 다 커밋하지 않음).
@@ -73,6 +92,7 @@ app/src/main/java/dev/note8vr/
   hands/                   MediaPipe HandLandmarker, 2D→3D 리프팅, One Euro 필터, 예측/보간, 손 렌더
   math/                    Vec3 / Quat / Pose / Ray
   render/                  NativeBridge(JNI), DrawList, VrRenderer
+  system/                  RootController(libsu: governor·화면 설정 적용/복원), ThermalMonitor(발열 단계)
 cardboard/                 Cardboard SDK의 Java/proto 부분을 빌드하는 Gradle 모듈
 ```
 
@@ -81,6 +101,9 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 `CardboardDistortionRenderer_renderEyeToDisplay`로 화면에 왜곡 출력합니다.
 
 ## 단계별 진행 / 기기에서 확인할 것
+
+각 단계 목록은 그 단계에서 추가된 기능 기준입니다. 5단계부터 시작 화면은 패스스루 위 런처이고,
+1–4단계의 큐브 관련 항목은 런처 → **Full Space**에서, 터치 패드는 런처 → **Input test**에서 확인합니다.
 
 ### 1단계 — Cardboard 스테레오 + 3DoF + QR 스캔 (큐브 씬)
 
@@ -166,6 +189,40 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - [ ] Passthrough 타일이 공간별로 따로 켜고 끄는가. Recenter 후 런처가 다시 정면에 오는가.
 - [ ] Input test 타일로 4단계 터치 패드가 열리는가. Exit 타일로 종료되는가.
 - [ ] 패널 3개를 연 상태에서 렌더 60fps 유지(디버그 패널 render 값).
+
+### 6단계 — 루트 옵션 · 디버그 HUD · 발열 대응
+
+기기에서 확인할 것:
+- [ ] 첫 실행 시 Magisk 루트 요청이 뜨는가(허용). 설정 패널 "System (root)"에
+      `available · session tweaks applied`가 표시되는가. 루트가 없으면 `not available (root options disabled)`.
+- [ ] VR 중 `su -c cat /sys/devices/system/cpu/cpufreq/policy*/scaling_governor`가 `performance`,
+      `su -c cat /sys/kernel/gpu/gpu_governor`가 performance/Booster인가. 앱을 나가면(홈 버튼) 원래 값
+      (보통 `schedutil`/`interactive`, GPU `Default`)으로 돌아오는가. `adb logcat -s note8vr.Root`.
+- [ ] VR 중 `settings get system screen_brightness_mode`가 0, `screen_off_timeout`이 2147483647이고,
+      나가면 원래 값으로 돌아오는가.
+- [ ] 앱을 강제 종료(`am force-stop dev.note8vr`)한 뒤 다시 실행하면 이전 값이 먼저 복원되는가(로그 `restored N values`).
+- [ ] 디버그 패널에 render/hands fps, 추적 상태, `thermal NORMAL battery xx.x°C soc xx°C`, `governor cpu …· gpu …`,
+      root 상태가 표시되는가.
+- [ ] 오래 쓰거나 기기를 데우면 `adb logcat -s note8vr.Thermal`에 `thermal NORMAL -> WARM …`이 찍히고,
+      디버그 패널 `limits:`에 손 fps·해상도·렌더 배율 제한이 표시되며 손 fps가 20 → 15 → 10으로 내려가는가.
+      식으면 1.5°C 여유를 두고 다시 올라가는가.
+- [ ] **30분 연속 사용**: 크래시 없이 렌더 60fps(발열 단계에 따라 배율만 낮아짐), 손 15fps 이상 유지되는가.
+      디버그 패널 memory가 계속 증가하지 않는가.
+
+## 알려진 한계
+
+- 패스스루는 단일 평면(기본 2.5m)이라 가까운 물체의 양안 시차가 맞지 않습니다(카메라 1개).
+- 손 깊이는 단안 추정(손바닥 폭 가정)이라 수 cm 오차가 있습니다. 손바닥 폭을 실제 값으로 맞추면 좋아집니다.
+- 패널 텍스트 입력(IME)은 지원하지 않습니다.
+- 카메라 화각 밖(아래쪽·옆)의 손은 추적되지 않습니다. 레이를 쓸 때는 손을 시야 앞쪽에 두세요.
+
+## 문제 해결
+
+- 화면이 검고 아무것도 안 보임: `adb logcat -s note8vr`에서 GL/Cardboard 오류 확인. QR을 다시 스캔(톱니바퀴).
+- 패스스루가 안 보임: 카메라 권한 확인. `note8vr.ArCore`/`note8vr.Camera2` 로그. 톱니바퀴 → ARCore 끄기로 Camera2 폴백 확인.
+- 손이 안 잡힘: 디버그 패널 hands fps가 0이면 `note8vr.Hands` 로그(`HandLandmarker ready on …`, 오류).
+  ARCore 3번째 스트림이 거부되면(`app image stream: false`) 설정에서 ARCore를 끄면 Camera2로 손 추적이 됩니다.
+- 손 위치가 실제와 어긋남: Settings → Camera to eyes offset(X/Y/Z), Palm width 조정.
 
 ## Decisions
 
@@ -253,3 +310,23 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
     패널 내용은 `PanelContent`(View 생성)로 분리되어 SceneCore PanelEntity로 옮길 때 그대로 쓸 수 있습니다.
 34. **GL 컨텍스트 재생성**: 패널 텍스처/SurfaceTexture를 다시 만들고 `VirtualDisplay.setSurface`로 새 Surface에 연결.
     4단계 퀵 메뉴는 런처로 대체되어 삭제했습니다.
+35. **루트 옵션**: libsu로 백그라운드 스레드에서 실행(첫 세션에 Magisk 허용 창). onResume에 적용, onPause에 복원.
+    바꾸기 전 원래 값을 SharedPreferences에 저장해 두고, 앱이 비정상 종료되면 다음 시작 때 먼저 복원합니다.
+    CPU: 모든 cpufreq policy의 `scaling_governor` → performance(사용 가능 목록에 있을 때).
+    GPU(삼성 Exynos Mali): `/sys/kernel/gpu/gpu_governor` → performance, 없으면 Booster, `gpu_min_clock` = `gpu_max_clock`.
+    그 밖의 devfreq GPU(이름에 mali/gpu) → performance. 화면: `screen_off_timeout`=2147483647,
+    `screen_brightness_mode`=0, `peak/min_refresh_rate`=60(Note8은 60Hz 고정 패널이라 사실상 무변화).
+    설정에서 끄고 켜면 즉시 복원/재적용. 루트가 없으면 이 옵션들은 비활성이고, 60Hz는 루트 없이
+    `preferredDisplayModeId`로만 요청하며 화면은 `FLAG_KEEP_SCREEN_ON`으로 켜 둡니다.
+36. **발열 대응**: 2초마다 배터리 온도(ACTION_BATTERY_CHANGED)와 가장 뜨거운 CPU/GPU thermal zone을 읽어
+    배터리 40/43/46°C 또는 SoC 72/82/90°C에서 WARM/HOT/CRITICAL(내려올 때 1.5°C 히스테리시스).
+    WARM: 손 20fps·절반 해상도(320×240 처리). HOT: 손 15fps, 렌더 배율 ≤0.75, MSAA ≤2.
+    CRITICAL: 손 10fps, 배율 ≤0.65, MSAA 끔. "카메라 해상도 하향"은 손 처리 해상도를 절반으로 낮추는 방식입니다.
+    ARCore 카메라 설정을 바꾸려면 세션을 다시 시작해야 하고 그동안 추적이 끊기므로 640×480 스트림은 유지합니다.
+    커널 자체의 열 제한은 그 위에서 그대로 동작합니다.
+37. **디버그 HUD**: 머리에 고정된 HUD 대신 Home Space의 디버그 패널로 둡니다(시야를 가리지 않고 옮기거나 닫을 수 있음).
+    0.5초마다 갱신, governor 요약은 3초마다 읽습니다.
+38. **안정성(30분)**: 손 추적은 동시에 한 프레임만 처리하고 버퍼·Bitmap을 재사용, draw list는 고정 크기 direct buffer,
+    패널은 보일 때만 갱신, MotionEvent는 즉시 recycle. 발열 단계가 올라가면 렌더 배율부터 낮춰 60fps를 우선합니다.
+39. **Release**: `v*` 태그를 push하면 같은 디버그 서명 APK가 `note8vr-debug.apk`로 Release에 붙습니다
+    (`git tag v0.1.0 && git push origin v0.1.0`). versionName = 태그명(`v` 제외).

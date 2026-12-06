@@ -39,6 +39,7 @@ class VrActivity : Activity() {
         }
 
         settings = AppSettings(this)
+        preferSixtyHz()
         nativeApp = NativeBridge.nativeCreate(this)
         runtime = XrRuntime(this, nativeApp, settings)
         runtime.onExit = { finish() }
@@ -140,10 +141,14 @@ class VrActivity : Activity() {
         runtime.tracking.resume(this)
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) runtime.hands.start()
         runtime.panelHost.start()
+        runtime.root.startSession()
+        runtime.thermal.start()
     }
 
     override fun onPause() {
         runtime.panelHost.stop()
+        runtime.thermal.stop()
+        runtime.root.endSession()
         glView.onPause()
         runtime.hands.stop()
         runtime.tracking.pause()
@@ -194,6 +199,18 @@ class VrActivity : Activity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** Asks for the display mode closest to 60 Hz at the current resolution (no root needed). */
+    @Suppress("DEPRECATION")
+    private fun preferSixtyHz() {
+        val display = windowManager.defaultDisplay ?: return
+        val current = display.mode
+        val best = display.supportedModes.minByOrNull {
+            kotlin.math.abs(it.refreshRate - 60f) +
+                if (it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight) 0f else 1000f
+        } ?: return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+    }
 
     companion object {
         private const val REQUEST_CAMERA = 1

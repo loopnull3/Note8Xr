@@ -105,4 +105,5 @@ dependencies {
     implementation(project(":cardboard"))
     implementation(libs.arcore)
     implementation(libs.mediapipe.tasks.vision)
+    implementation(libs.libsu.core)
 }

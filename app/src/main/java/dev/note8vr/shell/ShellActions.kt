@@ -28,6 +28,9 @@ interface ShellActions {
     /** One-line status for the launcher header. */
     fun statusLine(): String
 
+    /** Root availability and what is applied (settings panel). */
+    fun rootStatus(): String
+
     /** Multi-line live diagnostics for the debug panel. */
     fun debugText(): String
 }

@@ -3,11 +3,17 @@ package dev.note8vr.shell
 import android.content.Context
 import android.view.View
 import android.widget.ScrollView
+import android.widget.TextView
 import dev.note8vr.panel.PanelContent
 import dev.note8vr.panel.PanelSurface
 
 /** All user settings as ordinary Android widgets (switches, seek bars) in a scroll view. */
 class SettingsPanel(private val a: ShellActions) : PanelContent {
+    private var rootStatus: TextView? = null
+
+    override fun onTick() {
+        rootStatus?.text = a.rootStatus()
+    }
 
     override fun createView(context: Context, surface: PanelSurface): View {
         val s = a.settings
@@ -47,6 +53,18 @@ class SettingsPanel(private val a: ShellActions) : PanelContent {
             s.useArCore = it
             a.restartApp()
         }))
+
+        col.addView(Ui.section(context, "System (root)"))
+        rootStatus = Ui.text(context, a.rootStatus(), 14f, Ui.TEXT2).apply {
+            setPadding(Ui.dp(context, 4f), 0, 0, Ui.dp(context, 6f))
+        }
+        col.addView(rootStatus)
+        col.addView(Ui.switchRow(context, "Performance governors", "CPU/GPU to performance while in VR, restored on exit",
+            { s.rootPerformance }, { s.rootPerformance = it }))
+        col.addView(Ui.switchRow(context, "Screen: no timeout, manual brightness, 60 Hz", "Restored on exit",
+            { s.rootDisplay }, { s.rootDisplay = it }))
+        col.addView(Ui.switchRow(context, "Thermal auto-degrade", "Lower hand rate/resolution and render quality when hot",
+            { s.thermalAutoDegrade }, { s.thermalAutoDegrade = it }))
 
         col.addView(Ui.section(context, "Display"))
         col.addView(Ui.sliderRow(context, "Render scale", 0.6f, 1.0f, 0.05f, { "%.2f".format(it) }, { s.renderScale }, { s.renderScale = it }))
