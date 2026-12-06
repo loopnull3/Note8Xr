@@ -63,6 +63,6 @@ protobuf {
 dependencies {
     api(libs.protobuf.javalite)
     implementation(libs.androidx.appcompat)
-    implementation(libs.zxing.core)
+    // The QR scanner uses the Play Services barcode detector.
     implementation(libs.play.services.vision)
 }

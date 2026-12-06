@@ -5,7 +5,7 @@ Google Cardboard SDK로 렌즈 왜곡과 3DoF 머리 추적을 처리하고, ARC
 MediaPipe로 양손을 추적하며, Android XR과 같은 방식의 공간 UI(Home Space / Full Space,
 시선+핀치, 손 레이)로 조작합니다.
 
-> 진행 상황: **2단계 완료** (ARCore 6DoF + Shared Camera 패스스루)
+> 진행 상황: **3단계 완료** (MediaPipe 양손 추적 → 3D 손 렌더)
 
 ## 설치 (Termux)
 
@@ -65,6 +65,7 @@ app/src/main/java/dev/note8vr/
   xr/                      Entity / Component / SpatialEnvironment / XrScene (SceneCore와 같은 개념)
   input/                   SpatialPointer, InputSystem(hover/down/move/up + capture), 레티클/레이
   tracking/                ARCore(Shared Camera) / Camera2 폴백, HeadPoseFusion(6DoF), 패스스루 쿼드
+  hands/                   MediaPipe HandLandmarker, 2D→3D 리프팅, One Euro 필터, 예측/보간, 손 렌더
   math/                    Vec3 / Quat / Pose / Ray
   render/                  NativeBridge(JNI), DrawList, VrRenderer
 cardboard/                 Cardboard SDK의 Java/proto 부분을 빌드하는 Gradle 모듈
@@ -103,6 +104,22 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
       `ARCore resumed (app image stream: true)`가 찍히는가. `false`면 3번째 스트림이 거부된 것
       (패스스루·6DoF는 동작, 손 추적용 ImageReader만 없음).
 
+### 3단계 — 손 추적 (MediaPipe 2D → 3D)
+
+기기에서 확인할 것:
+- [ ] 톱니바퀴 → "2D landmarks on"을 켜면 패스스루 위에 손 관절(점·뼈)이 실제 손과 겹쳐 보이는가
+      (패스스루 평면 위에 그려지므로 손 바로 위에 붙어 보여야 함).
+- [ ] 2D 오버레이를 끈 상태에서 3D 손(관절 구 + 뼈 실린더)이 실제 손 위치·깊이를 따라오는가.
+      손을 앞뒤로 밀고 당기면 3D 손도 멀어지고 가까워지는가.
+- [ ] 왼손/오른손 색이 바뀌지 않는가(왼손 파랑 계열, 오른손 주황 계열). 양손을 동시에 들어도 둘 다 보이는가.
+- [ ] 손을 빠르게 흔들 때 지연이 크게 느껴지지 않고, 멈췄을 때 떨림이 적은가(One Euro 필터).
+- [ ] 손을 시야 밖으로 빼면 약 0.2초 뒤 손이 사라지는가.
+- [ ] `adb logcat -s note8vr.Hands`: `HandLandmarker ready on GPU`(실패 시 `CPU`)와 5초마다
+      `hands NN fps, GPU, latency NN ms, pose skew NN ms`. **hands ≥15fps**, latency는 GPU에서 대략 30–60ms.
+      `pose skew`가 수백 ms 이상이면 이미지/포즈 시계가 다른 것(손이 머리 회전에 늦게 따라옴) — 결과를 알려 주세요.
+- [ ] 손 위치가 일정하게 옆으로/위로 어긋나면 카메라→눈 오프셋(설정 `camOffsetX/Y/Z`, 기본 6.9/0/9cm)을 조정.
+- [ ] 손 추적 켠 상태로 렌더가 60fps를 유지하는가.
+
 ## Decisions
 
 모호한 부분은 아래처럼 결정했습니다.
@@ -136,3 +153,17 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
     초점 AUTO(손이 가까워서). 바닥은 감지하지 않고 시작 머리 높이 기준(1.4m)으로 둡니다.
 14. **세 번째 스트림 실패 시**: 캡처 세션 구성이 실패하면 앱 ImageReader 없이 다시 열어 6DoF/패스스루는 유지.
 15. **폴백**: ARCore 미지원/설치 거부/세션 생성 실패 → Camera2(텍스처 1280x720 + YUV 640x480) + 3DoF.
+16. **손 입력 이미지**: ARCore 3번째 스트림(또는 Camera2) YUV 640x480을 네이티브에서 RGBA로 변환해 Bitmap으로
+    MediaPipe에 넣습니다. 가로 모드(ROTATION_90)에서 Note8 후면 센서(방향 90°) 이미지는 이미 똑바로 서 있으므로
+    회전하지 않습니다. 동시에 한 프레임만 처리(진행 중이면 새 프레임은 버림)해 지연이 쌓이지 않게 합니다.
+17. **손 3D 위치**: MediaPipe world landmarks(미터, 손 중심 기준 모양)를 손바닥 폭(검지 MCP 5 ↔ 새끼 MCP 17,
+    기본 7.5cm)으로 스케일한 뒤, 2D 랜드마크에 재투영 오차가 최소가 되는 평행이동을 가중 선형 최소제곱으로 풉니다
+    (손목·MCP 가중치 1, 손가락 끝 0.25). 깊이 8cm–2.5m 밖이면 버립니다. 합성 데이터로 오차 0을 확인했습니다.
+    좌표는 그 프레임의 촬영 시각에 해당하는 카메라 포즈(PoseHistory 보간)로 월드에 변환합니다.
+18. **왼손/오른손**: MediaPipe는 셀피(좌우 반전) 이미지를 가정하므로 후면 카메라에서는 라벨을 뒤바꿉니다.
+    두 손이 같은 라벨이면 두 번째 손을 반대쪽으로 둡니다. MediaPipe 버전마다 `handedness()`/`handednesses()`
+    이름이 달라 리플렉션으로 찾습니다.
+19. **필터/예측**: 손목 위치는 One Euro(minCutoff 0.9Hz, beta 4), 관절 모양은 (2.5Hz, beta 12). 렌더 시점까지
+    속도로 외삽(기본 30ms, 최대 80ms), 새 관측이 오면 45ms 시정수로 부드럽게 보정, 220ms 동안 관측이 없으면 추적 해제.
+20. **Delegate**: GPU 먼저, 생성 실패 또는 런타임 오류 3회면 CPU로 재생성. 모델은 `float16/1` hand_landmarker.task를
+    CI가 받아 APK `assets/models/`에 넣습니다(APK 검증 단계에서 존재 확인).

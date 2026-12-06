@@ -52,11 +52,6 @@ jobs:
       - name: Fetch third-party sources (Cardboard SDK, hand model)
         run: ./scripts/fetch_deps.sh
 
-      - name: Cardboard SDK Java dependencies (info)
-        run: |
-          grep -rhoE '^import (com\.google\.(zxing|android\.gms)|androidx)[^;]*' third_party/cardboard/sdk --include=*.java | sort | uniq -c | sort -rn | head -20 || true
-          grep -rln 'class QrCodeCaptureActivity' third_party/cardboard/sdk || true
-
       - name: Install pinned NDK
         run: |
           if [ ! -d "$ANDROID_HOME/ndk/${{ steps.pins.outputs.ndk }}" ]; then
@@ -76,6 +71,8 @@ jobs:
         run: ./gradlew --stacktrace --warning-mode=summary assembleDebug
 
       - name: Verify APK
+        env:
+          EXTRA_REQUIRED_FILES: assets/models/hand_landmarker.task
         run: ./scripts/verify_apk.sh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Show Cardboard SDK layout (on failure)

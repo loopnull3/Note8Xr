@@ -206,6 +206,15 @@ class TrackingManager(private val context: Context, private val settings: AppSet
 
     private fun settingsPredictionNs() = (settings.predictionMs * 1e6f).toLong()
 
+    /**
+     * Age of [timestampNs] relative to the newest tracked camera pose in ms
+     * (diagnostic: large values mean the image and pose clocks differ).
+     */
+    fun cameraPoseSkewMs(timestampNs: Long): Float {
+        val latest = if (mode == Mode.ARCORE) cameraPoses.latestTimestamp() else headPoses.latestTimestamp()
+        return if (latest == 0L) Float.NaN else (latest - timestampNs) / 1e6f
+    }
+
     /** Render-world pose of the physical camera when [timestampNs] (sensor clock) was captured. */
     fun cameraPoseAt(timestampNs: Long): Pose? = when (mode) {
         Mode.ARCORE -> cameraPoses.lookup(timestampNs) ?: cameraPoses.latest()

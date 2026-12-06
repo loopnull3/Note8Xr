@@ -2,6 +2,8 @@ package dev.note8vr
 
 import android.content.Context
 import dev.note8vr.content.DemoCubes
+import dev.note8vr.hands.HandRenderer
+import dev.note8vr.hands.HandTracker
 import dev.note8vr.input.InputSystem
 import dev.note8vr.input.PointerVisuals
 import dev.note8vr.math.Pose
@@ -24,6 +26,7 @@ class XrRuntime(context: Context, private val nativeApp: Long, val settings: App
     val input = InputSystem(scene)
     val renderFps = FpsCounter()
     val tracking = TrackingManager(context, settings)
+    val hands = HandTracker(context, settings, tracking)
 
     private val drawList = DrawList()
     private val ctx = FrameContext()
@@ -106,6 +109,8 @@ class XrRuntime(context: Context, private val nativeApp: Long, val settings: App
         lastCardboardRotation = cardboard.rotation
         ctx.head = tracking.update(ctx, cardboard, angularSpeed)
 
+        hands.update(ctx)
+
         input.gaze.isActive = true
         input.gaze.isPressed = screenPressed
         input.update(ctx)
@@ -113,6 +118,10 @@ class XrRuntime(context: Context, private val nativeApp: Long, val settings: App
 
         drawList.clear()
         scene.draw(drawList, ctx)
+        for (h in hands.hands) {
+            HandRenderer.draw(drawList, h)
+            if (settings.handOverlay2d) HandRenderer.drawOverlay2d(drawList, h, settings.passthroughDepth)
+        }
         PointerVisuals.drawReticle(drawList, ctx, input.gaze)
 
         writePose(ctx.head, headOut)

@@ -11,7 +11,9 @@ pkg=$("$AA" manifest application-id "$APK")
 classes=$("$AA" dex packages --defined-only "$APK" | awk '$1=="C"{print $NF}')
 echo "Package: $pkg ($(echo "$classes" | wc -l) classes)"
 
-for a in $("$AA" manifest print "$APK" | grep -oE '<activity[^>]*android:name="[^"]+"' | sed -E 's/.*android:name="([^"]+)"/\1/'); do
+activities=$("$AA" manifest print "$APK" | tr '\n' ' ' | grep -oE '<activity[^>]*android:name="[^"]+"' | sed -E 's/.*android:name="([^"]+)"/\1/')
+if [[ -z "$activities" ]]; then echo "  could not read activities from the manifest"; fail=1; fi
+for a in $activities; do
   [[ "$a" == .* ]] && a="$pkg$a"
   if echo "$classes" | grep -qxF "$a"; then echo "  ok activity $a"; else echo "  MISSING activity class $a"; fail=1; fi
 done

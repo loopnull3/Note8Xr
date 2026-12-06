@@ -38,6 +38,15 @@ class AppSettings(context: Context) {
     var camOffsetY by float("cam_offset_y", 0.0f)
     var camOffsetZ by float("cam_offset_z", 0.09f)
 
+    // Hands
+    var handTracking by bool("hand_tracking", true)
+    /** Debug: draw the raw 2D landmarks on the passthrough plane. */
+    var handOverlay2d by bool("hand_overlay_2d", false)
+    /** Index MCP (5) to pinky MCP (17) distance used for monocular depth (m). */
+    var palmWidth by float("palm_width", 0.075f)
+    /** Extra extrapolation of hand motion beyond the newest result (ms). */
+    var handPredictionMs by float("hand_prediction_ms", 30f)
+
     // Passthrough
     /** Distance at which the camera image is placed (m). */
     var passthroughDepth by float("passthrough_depth", 2.5f)

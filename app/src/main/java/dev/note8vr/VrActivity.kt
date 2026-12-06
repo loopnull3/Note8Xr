@@ -100,13 +100,17 @@ class VrActivity : Activity() {
         menu.menu.add(0, 1, 0, "Scan viewer QR code")
         menu.menu.add(0, 2, 1, "Recenter")
         menu.menu.add(0, 3, 2, "Passthrough on/off")
-        menu.menu.add(0, 4, 3, if (settings.useArCore) "Disable ARCore (3DoF, restart)" else "Enable ARCore (6DoF, restart)")
+        menu.menu.add(0, 5, 4, if (settings.handTracking) "Hand tracking off" else "Hand tracking on")
+        menu.menu.add(0, 6, 5, if (settings.handOverlay2d) "Hide 2D hand landmarks" else "Show 2D hand landmarks")
+        menu.menu.add(0, 4, 6, if (settings.useArCore) "Disable ARCore (3DoF, restart)" else "Enable ARCore (6DoF, restart)")
         menu.menu.add(0, 9, 9, "Exit")
         menu.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> NativeBridge.nativeSwitchViewer(nativeApp)
                 2 -> runtime.recenter()
                 3 -> runtime.togglePassthrough()
+                5 -> settings.handTracking = !settings.handTracking
+                6 -> settings.handOverlay2d = !settings.handOverlay2d
                 4 -> {
                     settings.useArCore = !settings.useArCore
                     recreateProcess()
@@ -126,10 +130,12 @@ class VrActivity : Activity() {
         ensureCameraPermission()
         // Re-entered after the permission dialog / ARCore install too.
         runtime.tracking.resume(this)
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) runtime.hands.start()
     }
 
     override fun onPause() {
         glView.onPause()
+        runtime.hands.stop()
         runtime.tracking.pause()
         NativeBridge.nativeOnPause(nativeApp)
         super.onPause()

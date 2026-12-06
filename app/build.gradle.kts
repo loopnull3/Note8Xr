@@ -104,4 +104,5 @@ kotlin {
 dependencies {
     implementation(project(":cardboard"))
     implementation(libs.arcore)
+    implementation(libs.mediapipe.tasks.vision)
 }

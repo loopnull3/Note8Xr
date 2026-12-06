@@ -75,6 +75,10 @@ class PoseHistory(private val capacity: Int = 90) {
     @Synchronized
     fun latest(): Pose? = if (size == 0) null else poses[(next - 1 + capacity) % capacity]
 
+    /** Timestamp of the newest entry, or 0 when empty. */
+    @Synchronized
+    fun latestTimestamp(): Long = if (size == 0) 0L else stamps[(next - 1 + capacity) % capacity]
+
     @Synchronized
     fun clear() {
         size = 0
