@@ -40,7 +40,7 @@ class SettingsPanel(private val a: ShellActions) : PanelContent {
         col.addView(Ui.switchRow(context, "Show 2D landmarks", "Raw MediaPipe points on the passthrough", { s.handOverlay2d }, { s.handOverlay2d = it }))
         col.addView(Ui.sliderRow(context, "Palm width", 6.0f, 9.5f, 0.1f, { "%.1f cm".format(it) }, { s.palmWidth * 100f }, { s.palmWidth = it / 100f }))
         col.addView(Ui.sliderRow(context, "Hand prediction", 0f, 200f, 10f, { if (it < 1f) "off" else "%.0f ms".format(it) }, { s.handPredictionMs }, { s.handPredictionMs = it }))
-        col.addView(Ui.switchRow(context, "Ultra-wide hand camera", "Much larger hand range, 3DoF only (restarts)", { s.wideHandCamera }, {
+        col.addView(Ui.switchRow(context, "Ultra-wide hand camera", "Much larger hand range but 3DoF; off = ARCore 6DoF (restarts)", { s.wideHandCamera }, {
             s.wideHandCamera = it
             a.restartApp()
         }))

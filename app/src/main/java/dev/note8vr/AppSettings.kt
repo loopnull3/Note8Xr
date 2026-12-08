@@ -57,10 +57,13 @@ class AppSettings(context: Context, val profile: DeviceProfile = DeviceProfile.d
      * capture-to-display latency, damped by this constant (larger = more lead, more overshoot).
      */
     var handPredictionMs by float("hand_prediction_tau_ms", 100f)
-    /** Hands from the ultra-wide camera (much larger hand range) with Camera2: 3DoF only. Needs restart. */
-    var wideHandCamera by bool("wide_hand_camera", false)
+    /**
+     * Hands from the ultra-wide camera (much larger hand range) with Camera2: 3DoF only. Ignored (ARCore
+     * 6DoF stays) when the phone does not expose an ultra-wide camera to apps. Needs restart.
+     */
+    var wideHandCamera by bool("wide_hand_camera", true)
     /** 60 fps camera when the device offers it (lower hand latency, less motion blur). Needs restart. */
-    var camera60fps by bool("camera_60fps", profile.camera60fps)
+    var camera60fps by bool("camera_60fps", true)
 
     // Input
     /** Thumb tip to index tip distance that starts a pinch (cm). */

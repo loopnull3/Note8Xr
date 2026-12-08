@@ -25,24 +25,22 @@ enum class DeviceProfile(
     val foldable: Boolean,
     /** Hand tracking rate the SoC sustains when cool (thermal levels scale it down). */
     val handFpsMax: Float,
-    /** Ask for a 60 fps camera by default (when the device offers one). */
-    val camera60fps: Boolean,
 ) {
     /**
      * Galaxy Z Flip5 (SM-F731x, Snapdragon 8 Gen 2, 6.7" 2640x1080 120 Hz). Unfolded in landscape the
      * rear cameras sit on the top edge just left of the hinge (screen center): about 2 cm left of and
      * 2.3 cm above the screen center. Phone 6.9 mm thick.
      */
-    GALAXY_Z_FLIP5("Galaxy Z Flip5", 0.020f, -0.023f, 0.088f, 1.0f, rootPerformance = false, foldable = true,
-        handFpsMax = 60f, camera60fps = true),
+    GALAXY_Z_FLIP5("Galaxy Z Flip5", 0.020f, -0.023f, 0.088f, 1.0f, rootPerformance = true, foldable = true,
+        handFpsMax = 60f),
 
     /** Galaxy Note8 (SM-N950x, Exynos 8895): rear camera about 6.9 cm left of the screen center in landscape. */
     GALAXY_NOTE8("Galaxy Note8", 0.069f, 0f, 0.09f, 0.85f, rootPerformance = true, foldable = false,
-        handFpsMax = 30f, camera60fps = false),
+        handFpsMax = 30f),
 
     /** Anything else: bar phone with the camera near the top end (Note8-like). */
     GENERIC("Generic phone", 0.069f, 0f, 0.09f, 0.85f, rootPerformance = true, foldable = false,
-        handFpsMax = 30f, camera60fps = false);
+        handFpsMax = 30f);
 
     companion object {
         private const val TAG = "note8vr.Device"

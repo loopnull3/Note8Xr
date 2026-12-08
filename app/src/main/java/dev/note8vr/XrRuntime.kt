@@ -165,7 +165,7 @@ class XrRuntime(
         sb.append("         cam->result %.0f ms  cam->display %.0f ms%s\n".format(
             h.captureToResultMs, h.displayLatencyMs, if (h.clockAligned) "" else " (est.)"))
         sb.append("         detect %.0f%%  both %.0f%%  img %s%s\n".format(
-            h.detectRate * 100f, h.twoHandRate * 100f, h.imageSize, if (settings.wideHandCamera) " ultra-wide" else ""))
+            h.detectRate * 100f, h.twoHandRate * 100f, h.imageSize, " " + tracking.handCameraLabel))
         val l = if (h.left.isTracked) "L tracked" else "L -"
         val r = if (h.right.isTracked) "R tracked" else "R -"
         sb.append("         %s   %s   lost: edge %d / in view %d  swaps %d\n".format(l, r, h.lostAtEdge, h.lostInView, h.sideSwaps))

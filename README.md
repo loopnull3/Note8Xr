@@ -26,6 +26,11 @@ MediaPipe로 양손을 추적하며, Android XR과 같은 방식의 공간 UI(Ho
 
 모든 설정(핀치 거리, 카메라 오프셋, 손바닥 폭, 렌더 배율, 루트 옵션 등)은 런처 → Settings 패널에서 바꿉니다.
 
+**기본값은 모든 기능 켬**입니다(손 추적·레이·시선 핀치·직접 터치·잡기·손바닥 런처, 초광각 손 카메라, 카메라 60fps,
+루트 성능·화면 옵션, 발열 대응). 디버그용 "Show 2D landmarks"만 꺼져 있습니다. 단, **초광각 손 카메라가 켜져 있고
+폰이 초광각을 앱에 공개하면 머리 추적은 3DoF**입니다(ARCore와 함께 쓸 수 없음). 걸어 다니는 6DoF가 필요하면
+Settings → Hands → **Ultra-wide hand camera**를 끄세요(앱 재시작). 초광각을 공개하지 않는 폰은 자동으로 ARCore 6DoF.
+
 ## Galaxy Z Flip5 준비
 
 - **완전히 펴서** 끼웁니다. 화면을 볼 때 **Flex Window(커버 화면)가 있는 쪽이 왼쪽**(앱은 가로 고정이라
@@ -47,8 +52,8 @@ MediaPipe로 양손을 추적하며, Android XR과 같은 방식의 공간 UI(Ho
 
 - 손을 **가슴~얼굴 높이, 몸 앞 30–60cm**에 두세요. 손이 카메라 시야 가장자리에 가까워지거나 벗어나면
   팔 길이 거리에 **시야 테두리**가 잠깐 보이고, 손이 나간 쪽 변이 파랗게 빛납니다.
-- 손을 아래로 내려도 잡히게 하려면 Settings → Hands → **Ultra-wide hand camera**를 켭니다(초광각 카메라,
-  손 범위가 훨씬 넓음). 대신 ARCore를 쓸 수 없어 머리 추적이 3DoF가 됩니다.
+- **Ultra-wide hand camera**(기본 켬)는 초광각 카메라로 손을 봐서 손을 아래로 내려도 잡힙니다(손 범위가 훨씬 넓음).
+  대신 ARCore를 쓸 수 없어 머리 추적이 3DoF가 됩니다. 6DoF가 더 중요하면 Settings → Hands에서 끄세요.
 - 밝은 곳이 좋습니다. 어두우면 셔터가 길어져 빠른 손이 번집니다(카메라는 고정 프레임레이트라 셔터가
   1프레임보다 길어지지는 않음).
 - Settings → Hands → **Palm width**를 자기 손바닥 폭(검지 뿌리~새끼 뿌리, 보통 7–8.5cm)으로 맞추면 깊이가 정확해집니다.
@@ -158,6 +163,7 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - [ ] 패스스루가 거꾸로/좌우 반전되지 않고, 실제 물체 크기와 비슷한 배율로 보이는가
       (카메라 화각만큼 가운데 영역에만 보이는 것이 정상).
 - [ ] 앞뒤·좌우로 걸으면 큐브에 가까워지거나 돌아가 볼 수 있는가(6DoF). 큐브가 방 안에 고정돼 보이는가.
+      (초광각을 앱에 공개하는 폰은 먼저 Settings → Hands → Ultra-wide hand camera를 끔 — 기본은 켬)
 - [ ] 고개를 빠르게 돌렸다가 멈춘 뒤 몇 초 지나도 큐브가 원래 방향에 머무는가(Cardboard/ARCore yaw 정렬).
 - [ ] 카메라를 손으로 가리면(트래킹 상실) 위치가 멈추고 회전은 계속되며, 손을 떼면 튐 없이 이어지는가.
 - [ ] 톱니바퀴 → "Passthrough on/off"로 하늘/그리드와 패스스루가 페이드 전환되는가.
@@ -254,14 +260,14 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - [ ] QR 스캔 후 박스에 끼웠을 때 두 눈 영상이 하나로 합쳐 보이는가. 접히는 선이 두 눈 경계에 있어 거의 안 보이는가.
 - [ ] 완전히 펴면 디버그 패널 `hinge 180° flat`, 조금 접으면 `NOT FLAT`과 런처 상단 `⚠ unfold flat (xx°)`가 뜨는가
       (`adb logcat -s note8vr.Hinge`).
-- [ ] 박스 덮개를 연(창을 낸) 상태에서 패스스루가 보이고 6DoF가 되는가.
+- [ ] 박스 덮개를 연(창을 낸) 상태에서 패스스루가 보이고, Ultra-wide hand camera를 끄면 6DoF가 되는가.
 - [ ] 6DoF 오프셋: 제자리에서 고개만 좌우·위아래로 돌릴 때 패널과 큐브가 제자리에 있는가. 세상이 같이 미끄러지면
       Settings → Camera to eyes offset을 조정(기본 X +2.0 / Y −2.3 / Z +8.8cm, "Reset to Galaxy Z Flip5 default"로 복귀).
 - [ ] `adb logcat -s note8vr.Hands`가 `HandLandmarker ready on GPU`(Adreno 740)이고 NORMAL에서 손 25fps 이상인가.
 - [ ] 디버그 패널 `thermal NORMAL batt xx.x°C headroom 0.xx sys none`처럼 headroom 숫자가 나오는가(NaN이면 SoC
       zone 온도로 대체). 오래 쓰면 headroom이 오르면서 WARM/HOT으로 바뀌는가(`note8vr.Thermal`).
 - [ ] (루트) Performance governors를 켜면 VR 중 `su -c cat /sys/class/kgsl/kgsl-3d0/devfreq/governor`가
-      `performance`이고 나가면 원래 값(보통 `msm-adreno-tz`)으로 돌아오는가. Flip5에서는 기본 꺼짐.
+      `performance`이고 나가면 원래 값(보통 `msm-adreno-tz`)으로 돌아오는가. 모든 기기 기본 켬.
 - [ ] (루트) VR 중 `settings get secure refresh_rate_mode`가 0이고 나가면 원래 값으로 돌아오는가.
 - [ ] **30분 연속 사용**(Flip5): 크래시 없이 렌더 60fps, 손 15fps 이상. 발열이 오르면 손 fps → 렌더 배율 순서로 낮아지는가.
 
@@ -281,9 +287,10 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - [ ] 손을 시야 밖으로 빼면 시야 테두리가 보이고 나간 쪽 변이 파랗게 빛났다가 1.5초 안에 사라지는가.
       디버그 `lost: edge N / in view M` — in view가 크면 시야 안에서 놓치는 것(조명·속도 문제).
 - [ ] `detect xx%`: 손을 시야 안에 두었을 때 90% 이상인가.
-- [ ] Ultra-wide hand camera를 켜면 앱이 재시작되고 상태가 `3DoF (ultra-wide 1xx° hand camera)`, `img 1280x960
-      ultra-wide`인가(`adb logcat -s note8vr.Camera2`의 `back cameras: …`). `main`으로 나오면 이 폰은 초광각을 앱에
-      공개하지 않는 것. 손을 허리 높이로 내려도 잡히는가.
+- [ ] 첫 실행(Ultra-wide hand camera 기본 켬) 상태가 `3DoF (ultra-wide 1xx° hand camera)`, 디버그 `img 1280x960
+      ultra-wide 1xx°`인가(`adb logcat -s note8vr.Camera2`의 `back cameras: …`). 손을 허리 높이로 내려도 잡히는가.
+      초광각을 앱에 공개하지 않는 폰이면 `note8vr.Tracking` 로그에 `ultra-wide hand camera requested but not exposed:
+      keeping ARCore`가 찍히고 ARCore 6DoF(`img … main`)로 동작하는가. 끄면 앱이 재시작되고 ARCore 6DoF가 되는가.
 - [ ] 발열 단계에 따라 손 fps가 60 → 40 → 30 → 20(Flip5)으로 내려가는가.
 
 ## 알려진 한계
@@ -313,6 +320,8 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - (Flip5) 영상이 한쪽으로 밀려 있거나 한쪽에 검은 띠: 디버그 패널 `display` 줄 확인 → `NOT FULL SCREEN`이면
   전체 화면 앱(카메라 컷아웃) 설정. 양쪽 초점이 다르거나 영상이 기울어 보이면 힌지를 끝까지 펴세요.
 - (Flip5) 패스스루가 검거나 6DoF가 안 됨: VR 박스 덮개가 카메라(뒷면 위쪽, 접히는 선 근처)를 가리는지 확인.
+- 걸어도 위치가 안 바뀜(3DoF): 상태가 `3DoF (ultra-wide … hand camera)`면 Settings → Hands → Ultra-wide hand camera를
+  끄세요(기본 켬). ARCore 6DoF로 재시작합니다.
 
 ## Decisions
 
@@ -445,9 +454,9 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
     performance, 삼성 `/sys/kernel/gpu`가 있으면 그것도. GPU 버스(`gpubw`)는 건드리지 않습니다. 이 두 경로는 같은 값을
     가리킬 수 있어 한쪽을 쓴 뒤 다른 쪽을 읽으면 우리 값이 "원래 값"으로 저장되므로, **모든 원래 값을 먼저 저장한 뒤**
     씁니다. 화면 옵션은 삼성 "모션 부드럽게 표시"(`secure refresh_rate_mode`)도 0(표준 60Hz)으로 — 키가 있을 때만.
-    **Flip5에서는 Performance governors 기본값을 끔**: Snapdragon 8 Gen 2는 기본 governor로 이 앱을 60fps로 충분히
-    돌리고, 최고 클럭 고정은 작은 본체·3700mAh 배터리에서 발열만 앞당겨 발열 단계 하향이 더 빨리 옵니다.
-    옵션 자체는 설정에서 켤 수 있습니다(Note8 기본값은 켬 그대로).
+    처음에는 Flip5에서 Performance governors 기본값을 껐지만(Snapdragon 8 Gen 2는 기본 governor로도 60fps가 충분하고
+    최고 클럭 고정은 발열을 앞당김), 사용자 요청으로 **모든 기기 기본 켬**으로 바꿨습니다(60번). 루트가 없으면
+    아무 일도 하지 않고, 발열 단계 하향(손 fps → 렌더 배율)은 그대로 동작합니다. 발열이 빨리 오면 이 옵션을 끄세요.
 46. **발열(Android 10+/11+)**: 최신 Android는 앱이 `/sys/class/thermal`을 읽지 못하는 경우가 많아
     `PowerManager.getThermalHeadroom(10s)`(API 30+, 1.0 = 심한 스로틀링 시작)를 SoC 신호로 씁니다:
     0.70/0.85/0.95에서 WARM/HOT/CRITICAL, 내려올 때 0.05 히스테리시스. 시스템 발열 상태(API 29+)도 반영
@@ -490,13 +499,21 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 56. **카메라 60fps**: ARCore는 60fps 구성(`TARGET_FPS_60`, 기기가 제공할 때)을 먼저, 세 번째 스트림과 함께 세션
     구성이 실패하면 30fps 구성으로, 그것도 실패하면 기존처럼 앱 스트림 없이. 캡처 요청의 AE fps 범위를 구성 값으로
     고정([60,60] 또는 [30,30])해 어두워도 프레임레이트가 떨어지지 않고 셔터가 1프레임을 넘지 않게 합니다.
-    Camera2는 [60,60] 범위가 있고 두 스트림 모두 60fps가 되는 크기일 때만 60. Flip5 기본 켬, Note8 기본 끔.
+    Camera2는 [60,60] 범위가 있고 두 스트림 모두 60fps가 되는 크기일 때만 60. 모든 기기 기본 켬(60번; 처음에는
+    Note8 기본 끔). 기기가 60fps를 제공하지 않으면 30fps로 동작하므로 켜 두어도 손해가 없습니다.
 57. **손 fps 상한**: 기기 프로필의 최대값(Flip5 60, Note8 30) × 발열 단계 비율(1 / 0.67 / 0.5 / 0.34).
     Note8의 값(30/20/15/10)은 이전과 같습니다.
-58. **초광각 손 카메라(선택)**: 켜면 ARCore 대신 Camera2로, 앱에 공개된 후면 카메라 중 화각이 가장 넓은 것을
+58. **초광각 손 카메라(기본 켬, 60번)**: 켜면 ARCore 대신 Camera2로, 앱에 공개된 후면 카메라 중 화각이 가장 넓은 것을
     엽니다(초점거리와 활성 센서 폭으로 화각 계산). 손 이미지는 1280×960(넓은 화각에서 손이 작게 보이므로),
     패스스루도 그 카메라. 머리 추적은 3DoF. ARCore는 메인 카메라만 쓰고 삼성 폰은 보통 두 후면 카메라를 동시에 열 수
-    없어 6DoF와 초광각 손을 함께 쓸 수는 없습니다. 초광각이 앱에 공개되지 않은 폰은 메인 카메라로 동작(로그 경고).
+    없어 6DoF와 초광각 손을 함께 쓸 수는 없습니다. 앱 시작 때 메인보다 화각이 5° 이상 넓은 후면 카메라가 공개돼
+    있는지 먼저 확인하고, 없으면 이 설정을 무시하고 ARCore 6DoF로 시작합니다(초광각도 없는데 6DoF만 잃지 않도록).
     Camera2 내재 파라미터는 활성 픽셀 영역 기준 센서 폭으로 계산하도록 고쳤습니다.
 59. **시야 테두리 힌트**: 추적 중인 손의 손바닥 중심이 이미지 가장자리 8% 안이거나, 가장자리 10% 안에서 손을
     잃었을 때(1.5초 동안 서서히 사라짐) 카메라 시야를 45cm 거리에 얇은 선으로 그리고 가장 가까운 변을 강조합니다.
+60. **기본값 = 모든 기능 켬**(사용자 요청 "기본값으로 다켜줘"): 초광각 손 카메라, 카메라 60fps, 루트 Performance
+    governors(Flip5 포함)를 기본 켬으로 바꿨습니다. 나머지 기능 스위치(손 추적, 레이, 시선 핀치, 직접 터치, 잡기,
+    손바닥 런처, ARCore, 자동 초점, 위치 예측, 루트 화면 옵션, 발열 대응)는 이미 켬. 디버그 오버레이
+    "Show 2D landmarks"만 끔으로 두었습니다(원시 점이 손 모델 위에 겹쳐 보여 일반 사용에 방해). 충돌: 초광각과
+    ARCore 6DoF는 동시에 안 되므로 초광각이 이깁니다(손 범위를 우선) — 단 폰이 초광각을 공개하지 않으면 ARCore(58번).
+    이미 설치해 설정을 바꾼 적이 있으면 저장된 값이 우선합니다(기본값은 아직 바꾸지 않은 설정에만 적용).

@@ -60,6 +60,11 @@ class TrackingManager(private val context: Context, private val settings: AppSet
     /** Frame rate the camera was asked for (30 or 60). */
     val cameraFpsTarget: Int get() = arCore?.cameraFpsTarget ?: camera2?.fpsTarget ?: 0
     val imageIntrinsics: CameraIntrinsics? get() = arCore?.imageIntrinsics ?: camera2?.imageIntrinsics
+    /** True when hands come from the ultra-wide camera (3DoF). */
+    @Volatile var usingWideCamera = false
+        private set
+    /** Camera the hands are tracked on ("main", "ultra-wide 104°", ...). */
+    val handCameraLabel: String get() = camera2?.cameraLabel ?: if (arCore != null) "main" else "-"
 
     init {
         applySettings()
@@ -99,7 +104,12 @@ class TrackingManager(private val context: Context, private val settings: AppSet
     }
 
     private fun decideMode(activity: Activity) {
-        if (settings.useArCore && !settings.wideHandCamera) {
+        // The ultra-wide setting only wins over ARCore when the phone really exposes an ultra-wide camera
+        // to apps; otherwise it would cost 6DoF for nothing.
+        val wide = settings.wideHandCamera && Camera2Tracker.hasWiderBackCamera(context)
+        if (settings.wideHandCamera && !wide) Log.i(TAG, "ultra-wide hand camera requested but not exposed: keeping ARCore")
+        usingWideCamera = wide
+        if (settings.useArCore && !wide) {
             try {
                 when (ArCoreApk.getInstance().requestInstall(activity, !installRequested)) {
                     ArCoreApk.InstallStatus.INSTALL_REQUESTED -> {
@@ -128,7 +138,7 @@ class TrackingManager(private val context: Context, private val settings: AppSet
                 statusText = "ARCore unavailable: ${t.javaClass.simpleName}"
             }
         }
-        val c2 = Camera2Tracker(context, preferWide = settings.wideHandCamera, prefer60fps = settings.camera60fps)
+        val c2 = Camera2Tracker(context, preferWide = wide, prefer60fps = settings.camera60fps)
         c2.imageListener = imageListener
         if (oesTexture != 0) c2.onGlSurfaceCreated(oesTexture)
         camera2 = c2
@@ -186,7 +196,7 @@ class TrackingManager(private val context: Context, private val settings: AppSet
                 statusText = when {
                     c2?.lastError != null -> "3DoF (camera error: ${c2.lastError})"
                     c2?.isRunning == true -> when {
-                        settings.wideHandCamera -> "3DoF (${c2.cameraLabel} hand camera)"
+                        usingWideCamera -> "3DoF (${c2.cameraLabel} hand camera)"
                         settings.useArCore -> "3DoF (ARCore unavailable)"
                         else -> "3DoF (ARCore off)"
                     }

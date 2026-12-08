@@ -166,14 +166,12 @@ class Camera2Tracker(
         }
         try {
             val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val backs = manager.cameraIdList.filter {
-                manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_BACK
-            }
-            if (backs.isEmpty()) throw IllegalStateException("no back camera")
-            val fovs = backs.associateWith { horizontalFovDeg(manager.getCameraCharacteristics(it)) }
+            val fovs = backCameraFovs(manager)
+            if (fovs.isEmpty()) throw IllegalStateException("no back camera")
+            val backs = fovs.keys.toList()
             Log.i(TAG, "back cameras: ${fovs.entries.joinToString { "%s %.0f°".format(it.key, it.value) }}")
             val id = if (preferWide) backs.maxByOrNull { fovs[it] ?: 0f }!! else backs.first()
-            val wideFound = preferWide && (fovs[id] ?: 0f) > (fovs[backs.first()] ?: 0f) + 5f
+            val wideFound = preferWide && (fovs[id] ?: 0f) > (fovs[backs.first()] ?: 0f) + WIDER_MARGIN_DEG
             if (preferWide && !wideFound) Log.w(TAG, "no wider back camera is exposed to apps: using the main camera")
             cameraLabel = "%s %.0f°".format(if (wideFound) "ultra-wide" else "main", fovs[id] ?: 0f)
             val ch = manager.getCameraCharacteristics(id)
@@ -232,20 +230,6 @@ class Camera2Tracker(
             lastError = t.message
             opening = false
         }
-    }
-
-    /** Width of the active pixel array in mm (the physical size covers the whole pixel array). */
-    private fun activeSensorWidthMm(ch: CameraCharacteristics): Float {
-        val physical = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width ?: return 5.6f
-        val pixels = ch.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.width ?: return physical
-        val active = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)?.width() ?: return physical
-        return if (pixels > 0 && active in 1..pixels) physical * active / pixels else physical
-    }
-
-    private fun horizontalFovDeg(ch: CameraCharacteristics): Float {
-        val focal = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull() ?: return 0f
-        if (focal <= 0f) return 0f
-        return Math.toDegrees(2.0 * kotlin.math.atan(activeSensorWidthMm(ch) / (2.0 * focal))).toFloat()
     }
 
     private fun intrinsicsFor(size: Size, focalMm: Float, sensorWidthMm: Float): CameraIntrinsics {
@@ -328,5 +312,44 @@ class Camera2Tracker(
     companion object {
         private const val TAG = "note8vr.Camera2"
         private const val FRAME_60_NS = 16_700_000L
+        /** A back camera counts as the ultra-wide only when it sees this much more than the main one. */
+        private const val WIDER_MARGIN_DEG = 5f
+
+        /** Back cameras exposed to apps (main camera first) and their horizontal field of view. */
+        fun backCameraFovs(manager: CameraManager): Map<String, Float> {
+            val out = LinkedHashMap<String, Float>()
+            for (id in manager.cameraIdList) {
+                val ch = manager.getCameraCharacteristics(id)
+                if (ch.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_BACK) out[id] = horizontalFovDeg(ch)
+            }
+            return out
+        }
+
+        /**
+         * True when the phone exposes a back camera that sees clearly more than the main one
+         * (many phones keep the ultra-wide hidden from third-party apps).
+         */
+        fun hasWiderBackCamera(context: Context): Boolean = try {
+            val fovs = backCameraFovs(context.getSystemService(Context.CAMERA_SERVICE) as CameraManager)
+            val main = fovs.values.firstOrNull() ?: 0f
+            fovs.values.any { it > main + WIDER_MARGIN_DEG }
+        } catch (t: Throwable) {
+            Log.w(TAG, "hasWiderBackCamera", t)
+            false
+        }
+
+        /** Width of the active pixel array in mm (the physical size covers the whole pixel array). */
+        private fun activeSensorWidthMm(ch: CameraCharacteristics): Float {
+            val physical = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width ?: return 5.6f
+            val pixels = ch.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.width ?: return physical
+            val active = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)?.width() ?: return physical
+            return if (pixels > 0 && active in 1..pixels) physical * active / pixels else physical
+        }
+
+        private fun horizontalFovDeg(ch: CameraCharacteristics): Float {
+            val focal = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull() ?: return 0f
+            if (focal <= 0f) return 0f
+            return Math.toDegrees(2.0 * kotlin.math.atan(activeSensorWidthMm(ch) / (2.0 * focal))).toFloat()
+        }
     }
 }
