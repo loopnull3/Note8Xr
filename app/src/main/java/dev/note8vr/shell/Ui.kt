@@ -101,7 +101,7 @@ object Ui {
         return spaced(ctx, row)
     }
 
-    /** Label + value + seek bar row bound to a float setting. */
+    /** Label + value + seek bar row bound to a float setting. [refresh] re-reads the setting into the row. */
     fun sliderRow(
         ctx: Context, label: String, min: Float, max: Float, step: Float,
         format: (Float) -> String, get: () -> Float, set: (Float) -> Unit,
@@ -132,8 +132,15 @@ object Ui {
             })
         }
         box.addView(bar, matchWidth().apply { topMargin = dp(ctx, 4f) })
+        box.tag = Runnable {
+            bar.progress = ((get().coerceIn(min, max) - min) / step).roundToInt()
+            value.text = format(get())
+        }
         return spaced(ctx, box)
     }
+
+    /** Re-reads the setting of a [sliderRow]. */
+    fun refresh(row: View) = (row.tag as? Runnable)?.run()
 
     /** Full-width button row. */
     fun button(ctx: Context, label: String, onClick: () -> Unit): View {

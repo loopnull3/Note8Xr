@@ -8,8 +8,10 @@ import kotlin.reflect.KProperty
 /**
  * Persistent user settings. Reads/writes are thread-safe (SharedPreferences);
  * listeners are notified on the thread that changed the value.
+ * Defaults that depend on the phone come from [profile]; only values the user
+ * changed are stored.
  */
-class AppSettings(context: Context) {
+class AppSettings(context: Context, val profile: DeviceProfile = DeviceProfile.detect()) {
     private val prefs: SharedPreferences = context.getSharedPreferences("note8vr", Context.MODE_PRIVATE)
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
@@ -21,7 +23,7 @@ class AppSettings(context: Context) {
     var viewerPrompted by bool("viewer_prompted", false)
 
     // Rendering
-    var renderScale by float("render_scale", 0.85f)
+    var renderScale by float("render_scale", profile.renderScale)
     var msaa by int("msaa", 4)
     var predictionMs by float("prediction_ms", 50f)
 
@@ -34,9 +36,15 @@ class AppSettings(context: Context) {
     var autoFocus by bool("auto_focus", true)
     var positionPrediction by bool("position_prediction", true)
     /** Head center (between the eyes) in the rear camera frame: x right, y up, z towards the user (m). */
-    var camOffsetX by float("cam_offset_x", 0.069f)
-    var camOffsetY by float("cam_offset_y", 0.0f)
-    var camOffsetZ by float("cam_offset_z", 0.09f)
+    var camOffsetX by float(KEY_CAM_X, profile.camOffsetX)
+    var camOffsetY by float(KEY_CAM_Y, profile.camOffsetY)
+    var camOffsetZ by float(KEY_CAM_Z, profile.camOffsetZ)
+
+    /** Back to the device profile's camera offset. */
+    fun resetCameraOffset() {
+        prefs.edit().remove(KEY_CAM_X).remove(KEY_CAM_Y).remove(KEY_CAM_Z).apply()
+        changed()
+    }
 
     // Hands
     var handTracking by bool("hand_tracking", true)
@@ -61,7 +69,7 @@ class AppSettings(context: Context) {
 
     // System
     /** Root: CPU/GPU governors to performance during the session (restored on exit). */
-    var rootPerformance by bool("root_performance", true)
+    var rootPerformance by bool("root_performance", profile.rootPerformance)
     /** Root: screen timeout off, auto-brightness off, 60 Hz during the session (restored on exit). */
     var rootDisplay by bool("root_display", true)
     /** Lower hand tracking rate/resolution and render quality when the device gets hot. */
@@ -70,6 +78,12 @@ class AppSettings(context: Context) {
     // Passthrough
     /** Distance at which the camera image is placed (m). */
     var passthroughDepth by float("passthrough_depth", 2.5f)
+
+    private companion object {
+        const val KEY_CAM_X = "cam_offset_x"
+        const val KEY_CAM_Y = "cam_offset_y"
+        const val KEY_CAM_Z = "cam_offset_z"
+    }
 
     private fun bool(key: String, def: Boolean) = object : ReadWriteProperty<Any, Boolean> {
         override fun getValue(thisRef: Any, property: KProperty<*>) = prefs.getBoolean(key, def)

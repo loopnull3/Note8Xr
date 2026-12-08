@@ -89,7 +89,7 @@ class Shell(
         it.onCloseRequested = { p -> p.setVisible(false) }
     }
 
-    private fun debugPanel() = panel(DEBUG, homeSpace, 600, 520) { DebugPanel(actions) }.also {
+    private fun debugPanel() = panel(DEBUG, homeSpace, 640, 700) { DebugPanel(actions) }.also {
         it.onCloseRequested = { p -> p.setVisible(false) }
     }
 

@@ -8,8 +8,11 @@ import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -39,7 +42,18 @@ class VrActivity : Activity() {
         }
 
         settings = AppSettings(this)
-        preferSixtyHz()
+        // Punch-hole phones (Flip5): draw under the cutout, otherwise the window is letterboxed on that
+        // side and the eye viewports no longer line up with the lenses.
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+        }
+        pinRefreshRate()
         nativeApp = NativeBridge.nativeCreate(this)
         runtime = XrRuntime(this, nativeApp, settings)
         runtime.onExit = { finish() }
@@ -53,6 +67,13 @@ class VrActivity : Activity() {
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             setOnTouchListener { _, ev -> onScreenTouch(ev) }
         }
+        glView.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) = requestSurfaceFrameRate(holder.surface)
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                logDisplay(width, height)
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {}
+        })
 
         val root = FrameLayout(this)
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))
@@ -143,9 +164,11 @@ class VrActivity : Activity() {
         runtime.panelHost.start()
         runtime.root.startSession()
         runtime.thermal.start()
+        runtime.hinge.start()
     }
 
     override fun onPause() {
+        runtime.hinge.stop()
         runtime.panelHost.stop()
         runtime.thermal.stop()
         runtime.root.endSession()
@@ -200,19 +223,62 @@ class VrActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    /** Asks for the display mode closest to 60 Hz at the current resolution (no root needed). */
+    /**
+     * Keeps the panel at 60 Hz without root: the display mode closest to 60 Hz at the current resolution.
+     * On 120 Hz panels (Flip5) also turns off the touch boost (API 35), which would switch to 120 Hz
+     * whenever the VR box button touches the screen.
+     */
     @Suppress("DEPRECATION")
-    private fun preferSixtyHz() {
+    private fun pinRefreshRate() {
         val display = windowManager.defaultDisplay ?: return
         val current = display.mode
         val best = display.supportedModes.minByOrNull {
-            kotlin.math.abs(it.refreshRate - 60f) +
+            kotlin.math.abs(it.refreshRate - TARGET_HZ) +
                 if (it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight) 0f else 1000f
         } ?: return
-        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+        window.attributes = window.attributes.apply {
+            preferredDisplayModeId = best.modeId
+            preferredRefreshRate = best.refreshRate
+        }
+        if (Build.VERSION.SDK_INT >= 35) {
+            try {
+                android.view.Window::class.java.getMethod("setFrameRateBoostOnTouchEnabled", Boolean::class.javaPrimitiveType)
+                    .invoke(window, false)
+            } catch (t: Throwable) {
+                Log.w(TAG, "touch boost: ${t.message}")
+            }
+        }
+        Log.i(TAG, "display modes ${display.supportedModes.joinToString { "%dx%d@%.0f".format(it.physicalWidth, it.physicalHeight, it.refreshRate) }}, " +
+            "requested ${best.physicalWidth}x${best.physicalHeight}@%.0f".format(best.refreshRate))
+    }
+
+    /** Frame rate vote for the GL surface (API 30+), so the system does not pick 120 Hz for it. */
+    private fun requestSurfaceFrameRate(surface: Surface) {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                surface.setFrameRate(TARGET_HZ, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ALWAYS)
+            } else if (Build.VERSION.SDK_INT >= 30) {
+                surface.setFrameRate(TARGET_HZ, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "setFrameRate: ${t.message}")
+        }
+    }
+
+    /** Logs the GL surface against the physical display: they must match for the lenses to line up. */
+    @Suppress("DEPRECATION")
+    private fun logDisplay(width: Int, height: Int) {
+        val display = windowManager.defaultDisplay ?: return
+        val real = android.graphics.Point().also { display.getRealSize(it) }
+        val full = maxOf(width, height) == maxOf(real.x, real.y) && minOf(width, height) == minOf(real.x, real.y)
+        val m = resources.displayMetrics
+        Log.i(TAG, "surface ${width}x$height, display ${real.x}x${real.y} @%.1f Hz, dpi %.0f/%.0f%s".format(
+            display.refreshRate, m.xdpi, m.ydpi, if (full) "" else " — NOT full screen (cutout/letterbox)"))
     }
 
     companion object {
+        private const val TAG = "note8vr"
         private const val REQUEST_CAMERA = 1
+        private const val TARGET_HZ = 60f
     }
 }

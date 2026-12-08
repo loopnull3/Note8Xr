@@ -29,7 +29,7 @@ android {
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
 
         ndk {
-            // Galaxy Note8 (Exynos 8895) runs a 64-bit userspace.
+            // Galaxy Z Flip5 (Snapdragon 8 Gen 2) and Note8 (Exynos 8895) both run a 64-bit userspace.
             abiFilters += "arm64-v8a"
         }
         externalNativeBuild {

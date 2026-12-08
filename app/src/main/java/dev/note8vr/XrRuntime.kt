@@ -15,6 +15,7 @@ import dev.note8vr.render.FpsCounter
 import dev.note8vr.render.NativeBridge
 import dev.note8vr.shell.Shell
 import dev.note8vr.shell.ShellActions
+import dev.note8vr.system.HingeMonitor
 import dev.note8vr.system.RootController
 import dev.note8vr.system.ThermalMonitor
 import dev.note8vr.tracking.TrackingManager
@@ -41,6 +42,7 @@ class XrRuntime(
     val shell: Shell
     val root = RootController(activity, settings)
     val thermal = ThermalMonitor(activity)
+    val hinge = HingeMonitor(activity)
 
     /** Set by the activity (main thread). */
     var onExit: (() -> Unit)? = null
@@ -66,6 +68,8 @@ class XrRuntime(
     private var lastThermalSetting = settings.thermalAutoDegrade
     @Volatile private var eyeHeight = settings.eyeHeight
     @Volatile private var headPosition = Vec3.ZERO
+    @Volatile private var surfaceWidth = 0
+    @Volatile private var surfaceHeight = 0
     /** Screen touch state (the VR box button presses the screen). */
     @Volatile var screenPressed = false
 
@@ -137,11 +141,18 @@ class XrRuntime(
     override fun statusLine(): String {
         val space = if (isFullSpace) "Full Space" else "Home Space"
         val dof = if (tracking.isSixDof) "6DoF" else "3DoF"
-        return "%s · %s · %.0f fps".format(space, dof, renderFps.fps)
+        val fold = if (hinge.isFlat) "" else " · ⚠ unfold flat (%.0f°)".format(hinge.angleDeg)
+        return "%s · %s · %.0f fps%s".format(space, dof, renderFps.fps, fold)
     }
 
     override fun debugText(): String {
         val sb = StringBuilder()
+        sb.append("device   %s\n".format(settings.profile.label))
+        sb.append("         %s\n".format(DeviceProfile.systemSummary))
+        sb.append("display  %s\n".format(displayLine()))
+        if (hinge.isAvailable) {
+            sb.append("hinge    %.0f°%s\n".format(hinge.angleDeg, if (hinge.isFlat) " flat" else "  NOT FLAT: unfold fully"))
+        }
         sb.append("render   %5.1f fps  scale %.2f  msaa %d\n".format(renderFps.fps, settings.renderScale, settings.msaa))
         sb.append("tracking %s\n".format(tracking.statusText))
         sb.append("camera   %5.1f fps  (%s)\n".format(tracking.cameraFps, tracking.mode.name.lowercase()))
@@ -155,8 +166,9 @@ class XrRuntime(
         sb.append("head     x %+.2f  y %+.2f  z %+.2f m\n".format(p.x, p.y, p.z))
         sb.append("space    %s · passthrough %s\n".format(if (isFullSpace) "Full" else "Home", if (isPassthroughOn) "on" else "off"))
         val th = thermal
-        sb.append("thermal  %s  battery %.1f°C  soc %.0f°C (%s)\n".format(
-            th.level.name, th.batteryC, th.socC, th.socZone))
+        sb.append("thermal  %s  batt %.1f°C  headroom %.2f  sys %s\n".format(
+            th.level.name, th.batteryC, th.headroom, th.statusName))
+        if (!th.socC.isNaN()) sb.append("         soc %.0f°C (%s)\n".format(th.socC, th.socZone))
         if (th.level != ThermalMonitor.Level.NORMAL && settings.thermalAutoDegrade) {
             sb.append("         limits: hands %.0f fps%s, scale ≤%.2f, msaa ≤%d\n".format(
                 th.level.handFps, if (th.level.handHalfRes) " half-res" else "", th.level.renderScaleCap, th.level.msaaCap))
@@ -171,6 +183,17 @@ class XrRuntime(
             root.refreshSummary()
         }
         return sb.toString()
+    }
+
+    /** GL surface vs the physical display (they must match for the lenses to line up) and refresh rate. */
+    @Suppress("DEPRECATION")
+    private fun displayLine(): String {
+        val d = activity.windowManager.defaultDisplay ?: return "-"
+        val real = android.graphics.Point().also { d.getRealSize(it) }
+        val w = surfaceWidth
+        val h = surfaceHeight
+        val full = maxOf(w, h) == maxOf(real.x, real.y) && minOf(w, h) == minOf(real.x, real.y)
+        return "%dx%d %.0f Hz, surface %dx%d%s".format(real.x, real.y, d.refreshRate, w, h, if (full) "" else "  NOT FULL SCREEN")
     }
 
     override fun rootStatus(): String = when (root.state) {
@@ -193,6 +216,8 @@ class XrRuntime(
     }
 
     fun onSurfaceChanged(width: Int, height: Int) {
+        surfaceWidth = width
+        surfaceHeight = height
         NativeBridge.nativeOnSurfaceChanged(nativeApp, width, height)
         tracking.onSurfaceChanged(width, height)
     }

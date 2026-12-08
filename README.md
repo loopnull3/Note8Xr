@@ -1,12 +1,14 @@
-# note8vr — Galaxy Note8 자체 VR 런타임
+# note8vr — Galaxy Z Flip5 (One UI 9) 자체 VR 런타임
 
-루팅된 Galaxy Note8(SM-N950N)을 일반 VR 박스에 끼워 쓰는 독립 VR 앱입니다.
+Galaxy Z Flip5(SM-F731x, One UI 9 / Android 17)를 펼쳐서 일반 VR 박스에 끼워 쓰는 독립 VR 앱입니다.
+처음 대상이던 Galaxy Note8(SM-N950N)도 기기 프로필로 계속 지원합니다(기기는 자동 인식).
 Google Cardboard SDK로 렌즈 왜곡과 3DoF 머리 추적을 처리하고, ARCore로 6DoF 위치를,
 MediaPipe로 양손을 추적하며, Android XR과 같은 방식의 공간 UI(Home Space / Full Space,
 시선+핀치, 손 레이)로 조작합니다.
 
-> 진행 상황: **6단계 모두 완료** — 스테레오/3DoF/QR → ARCore 6DoF·패스스루 → 양손 3D 추적 → 입력 모델 →
-> 공간 UI 셸 → 루트 옵션·디버그 HUD·발열 대응. 각 단계의 "기기에서 확인할 것"은 아래에 있습니다.
+> 진행 상황: **6단계 모두 완료 + Galaxy Z Flip5 / One UI 9 대응** — 스테레오/3DoF/QR → ARCore 6DoF·패스스루 →
+> 양손 3D 추적 → 입력 모델 → 공간 UI 셸 → 루트 옵션·디버그 HUD·발열 대응 → Flip5(펀치홀, 120Hz 패널, 힌지,
+> Snapdragon/Adreno, Android 17 발열 API). 각 단계의 "기기에서 확인할 것"은 아래에 있습니다.
 
 ## 조작법
 
@@ -22,6 +24,21 @@ MediaPipe로 양손을 추적하며, Android XR과 같은 방식의 공간 UI(Ho
 | Home ↔ Full Space | 런처의 "Full Space" / "Home Space" 타일 |
 
 모든 설정(핀치 거리, 카메라 오프셋, 손바닥 폭, 렌더 배율, 루트 옵션 등)은 런처 → Settings 패널에서 바꿉니다.
+
+## Galaxy Z Flip5 준비
+
+- **완전히 펴서** 끼웁니다. 화면을 볼 때 **Flex Window(커버 화면)가 있는 쪽이 왼쪽**(앱은 가로 고정이라
+  반대로 끼우면 영상이 뒤집힙니다). 접히는 선이 화면 중앙의 흰 세로선(두 눈 경계)과 겹치면 됩니다.
+  덜 펴져 있으면 런처 상단에 `⚠ unfold flat (xx°)`가 뜹니다.
+- **카메라 창**: 이 자세에서 후면 카메라는 뒷면 **위쪽 가장자리, 접히는 선 근처**에 있습니다(앞에서 보면 중앙에서
+  약 2cm 왼쪽, 뒤에서 보면 약 2cm 오른쪽). VR 박스 앞 덮개가 이 부분을 가리면 패스스루·6DoF·손 추적이 모두
+  안 되므로 덮개를 열거나 그 자리에 창을 냅니다.
+- **카메라 컷아웃**: 설정 → 디스플레이 → 전체 화면 앱(카메라 컷아웃)에서 note8vr에 "카메라 컷아웃 숨기기"를
+  켜지 마세요. 디버그 패널 `display` 줄에 `NOT FULL SCREEN`이 보이면 이 설정을 확인합니다.
+- **주사율**: 앱이 60Hz를 요청하므로 "모션 부드럽게 표시"는 그대로 둬도 됩니다(루트가 있으면 VR 중에는
+  표준(60Hz)으로 바꿨다가 나갈 때 되돌립니다).
+- **ARCore**: Google Play 서비스 AR이 필요합니다(첫 실행 때 설치 안내). 지원되지 않으면 자동으로 3DoF로 동작합니다.
+- **루트는 선택**입니다. 없으면 루트 옵션만 꺼지고 나머지는 모두 동작합니다.
 
 ## 설치 (Termux)
 
@@ -81,6 +98,7 @@ app/src/main/cpp/          C++ (JNI) — GLES 3.0 렌더러
   yuv.*                    YUV_420_888 → RGBA 변환 (손 추적 입력)
 app/src/main/java/dev/note8vr/
   XrRuntime.kt             프레임 루프: 머리 포즈 → 입력 → 씬 업데이트 → draw list → 네이티브 렌더
+  DeviceProfile.kt         기기별 기본값(Flip5 / Note8 / 기타): 카메라 오프셋, 렌더 배율, 루트 기본값
   xr/                      Entity / Component / PanelEntity / SpatialEnvironment / XrScene / Physics
                            (SceneCore와 같은 개념)
   input/                   SpatialPointer, InputSystem(hover/down/move/up + capture), 레티클/레이,
@@ -92,7 +110,8 @@ app/src/main/java/dev/note8vr/
   hands/                   MediaPipe HandLandmarker, 2D→3D 리프팅, One Euro 필터, 예측/보간, 손 렌더
   math/                    Vec3 / Quat / Pose / Ray
   render/                  NativeBridge(JNI), DrawList, VrRenderer
-  system/                  RootController(libsu: governor·화면 설정 적용/복원), ThermalMonitor(발열 단계)
+  system/                  RootController(libsu: governor·화면 설정 적용/복원), ThermalMonitor(발열 단계),
+                           HingeMonitor(폴더블 힌지 각도)
 cardboard/                 Cardboard SDK의 Java/proto 부분을 빌드하는 Gradle 모듈
 ```
 
@@ -209,12 +228,37 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - [ ] **30분 연속 사용**: 크래시 없이 렌더 60fps(발열 단계에 따라 배율만 낮아짐), 손 15fps 이상 유지되는가.
       디버그 패널 memory가 계속 증가하지 않는가.
 
+### 7단계 — Galaxy Z Flip5 / One UI 9 대응
+
+기기에서 확인할 것:
+- [ ] `su -c pm install -r -d …`로 설치되고 실행되는가. 디버그 패널 첫 줄이 `device Galaxy Z Flip5`,
+      다음 줄이 `SM-F731N · One UI 9.0 · Android 17 (SDK 37)`처럼 나오는가(설정 패널 맨 위에도 표시).
+- [ ] 디버그 패널 `display 2640x1080 60 Hz, surface 2640x1080`. `NOT FULL SCREEN`이면 위 "카메라 컷아웃" 설정 확인.
+      `adb logcat -s note8vr`의 `display modes …, requested 2640x1080@60`, `surface 2640x1080, display 2640x1080 @60.0 Hz, dpi …`.
+- [ ] 박스 버튼(화면 터치)을 눌러도 60Hz가 유지되는가(`display … 60 Hz`). 깜빡임·떨림이 없는가.
+- [ ] QR 스캔 후 박스에 끼웠을 때 두 눈 영상이 하나로 합쳐 보이는가. 접히는 선이 두 눈 경계에 있어 거의 안 보이는가.
+- [ ] 완전히 펴면 디버그 패널 `hinge 180° flat`, 조금 접으면 `NOT FLAT`과 런처 상단 `⚠ unfold flat (xx°)`가 뜨는가
+      (`adb logcat -s note8vr.Hinge`).
+- [ ] 박스 덮개를 연(창을 낸) 상태에서 패스스루가 보이고 6DoF가 되는가.
+- [ ] 6DoF 오프셋: 제자리에서 고개만 좌우·위아래로 돌릴 때 패널과 큐브가 제자리에 있는가. 세상이 같이 미끄러지면
+      Settings → Camera to eyes offset을 조정(기본 X +2.0 / Y −2.3 / Z +8.8cm, "Reset to Galaxy Z Flip5 default"로 복귀).
+- [ ] `adb logcat -s note8vr.Hands`가 `HandLandmarker ready on GPU`(Adreno 740)이고 NORMAL에서 손 25fps 이상인가.
+- [ ] 디버그 패널 `thermal NORMAL batt xx.x°C headroom 0.xx sys none`처럼 headroom 숫자가 나오는가(NaN이면 SoC
+      zone 온도로 대체). 오래 쓰면 headroom이 오르면서 WARM/HOT으로 바뀌는가(`note8vr.Thermal`).
+- [ ] (루트) Performance governors를 켜면 VR 중 `su -c cat /sys/class/kgsl/kgsl-3d0/devfreq/governor`가
+      `performance`이고 나가면 원래 값(보통 `msm-adreno-tz`)으로 돌아오는가. Flip5에서는 기본 꺼짐.
+- [ ] (루트) VR 중 `settings get secure refresh_rate_mode`가 0이고 나가면 원래 값으로 돌아오는가.
+- [ ] **30분 연속 사용**(Flip5): 크래시 없이 렌더 60fps, 손 15fps 이상. 발열이 오르면 손 fps → 렌더 배율 순서로 낮아지는가.
+
 ## 알려진 한계
 
 - 패스스루는 단일 평면(기본 2.5m)이라 가까운 물체의 양안 시차가 맞지 않습니다(카메라 1개).
 - 손 깊이는 단안 추정(손바닥 폭 가정)이라 수 cm 오차가 있습니다. 손바닥 폭을 실제 값으로 맞추면 좋아집니다.
 - 패널 텍스트 입력(IME)은 지원하지 않습니다.
 - 카메라 화각 밖(아래쪽·옆)의 손은 추적되지 않습니다. 레이를 쓸 때는 손을 시야 앞쪽에 두세요.
+- Cardboard SDK의 QR 스캐너는 Google Play 서비스의 (지원 종료된) Mobile Vision 바코드 API를 씁니다.
+  One UI 9에서 스캔이 안 되면 건너뛰면 Cardboard v1 기본 파라미터로 동작합니다.
+- Flip5 카메라 위치(오프셋 기본값)는 사양과 사진으로 추정한 값입니다(±1cm). 기기에서 한 번 맞추는 것을 권장합니다.
 
 ## 문제 해결
 
@@ -223,6 +267,9 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - 손이 안 잡힘: 디버그 패널 hands fps가 0이면 `note8vr.Hands` 로그(`HandLandmarker ready on …`, 오류).
   ARCore 3번째 스트림이 거부되면(`app image stream: false`) 설정에서 ARCore를 끄면 Camera2로 손 추적이 됩니다.
 - 손 위치가 실제와 어긋남: Settings → Camera to eyes offset(X/Y/Z), Palm width 조정.
+- (Flip5) 영상이 한쪽으로 밀려 있거나 한쪽에 검은 띠: 디버그 패널 `display` 줄 확인 → `NOT FULL SCREEN`이면
+  전체 화면 앱(카메라 컷아웃) 설정. 양쪽 초점이 다르거나 영상이 기울어 보이면 힌지를 끝까지 펴세요.
+- (Flip5) 패스스루가 검거나 6DoF가 안 됨: VR 박스 덮개가 카메라(뒷면 위쪽, 접히는 선 근처)를 가리는지 확인.
 
 ## Decisions
 
@@ -232,21 +279,21 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
    `googlevr/cardboard`를 clone하고, Java/proto는 `:cardboard` Gradle 모듈이, 네이티브
    (`libGfxPluginCardboard.so`)는 앱 CMake가 `add_subdirectory`로 빌드합니다. 저장소에는
    커밋하지 않습니다(라이선스는 Apache 2.0).
-2. **ABI**: Note8은 64비트이므로 `arm64-v8a`만 빌드합니다(APK 크기·빌드 시간 절감).
+2. **ABI**: Flip5와 Note8 모두 64비트이므로 `arm64-v8a`만 빌드합니다(APK 크기·빌드 시간 절감).
 3. **서명**: 매 CI 빌드마다 디버그 키가 달라지면 `pm install -r`이 실패하므로 고정 디버그 키스토어를
    저장소에 커밋했습니다(비밀 키가 아닌 공용 디버그 키 용도).
 4. **versionCode**: `GITHUB_RUN_NUMBER`. 태그 빌드는 `versionName`이 태그명(`v` 제외).
 5. **시간 기준**: Cardboard 헤드트래커 예측 시각은 `CLOCK_BOOTTIME`(센서 타임스탬프와 같은 시계),
    기본 예측 50ms.
-6. **눈 렌더 타깃**: 눈마다 별도 텍스처+FBO. 해상도 = 화면 절반 × `renderScale`(기본 0.85).
+6. **눈 렌더 타깃**: 눈마다 별도 텍스처+FBO. 해상도 = 화면 절반 × `renderScale`(기본 0.85, Flip5 1.0).
    `GL_EXT_multisampled_render_to_texture`가 있으면 4x MSAA(Mali는 타일 메모리에서 처리되어 저렴),
    없거나 FBO가 불완전하면 MSAA 없이 재시도합니다. 깊이 버퍼는 프레임마다 invalidate합니다.
 7. **월드 좌표**: Y-up, 원점은 바닥. 머리 높이 기본 1.4m(설정에서 변경). -Z가 정면.
 8. **Cardboard 버튼**: 화면 터치 down/up을 시선 포인터의 press/release로 사용(드래그 가능).
 9. **오버레이 UI**: Cardboard 앱처럼 화면 중앙 구분선과 하단 톱니바퀴(QR 재스캔, 재센터, 종료).
 10. **머리 위치/회전 융합**: 회전은 항상 Cardboard(저지연, 50ms 예측). 위치는 ARCore 물리 카메라
-    포즈에 카메라→머리 extrinsic(기본 x=+6.9cm, y=0, z=+9cm, 카메라 GL 좌표: x 오른쪽, y 위, z 사용자 쪽;
-    Note8 후면 카메라가 가로 모드에서 화면 왼쪽 뒤에 있음)을 더한 값입니다. 두 좌표계 yaw 차이는
+    포즈에 카메라→머리 extrinsic(카메라 GL 좌표: x 오른쪽, y 위, z 사용자 쪽; 기본값은 기기 프로필 — Note8은
+    x=+6.9cm, y=0, z=+9cm(후면 카메라가 가로 모드에서 화면 왼쪽 뒤), Flip5는 42번)을 더한 값입니다. 두 좌표계 yaw 차이는
     머리가 느리게 돌 때(<25°/s)만 시정수 2.5s로 추적하고, 25° 넘게 어긋나면(재센터·재위치추정) 즉시 맞춥니다.
 11. **위치 예측**: ARCore 프레임 속도(지수 평활)로 렌더 시점까지(최대 100ms) 외삽. 설정에서 끌 수 있음.
     한 프레임에 30cm 넘게 튀면 연속성 보정으로 흡수.
@@ -258,7 +305,7 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 14. **세 번째 스트림 실패 시**: 캡처 세션 구성이 실패하면 앱 ImageReader 없이 다시 열어 6DoF/패스스루는 유지.
 15. **폴백**: ARCore 미지원/설치 거부/세션 생성 실패 → Camera2(텍스처 1280x720 + YUV 640x480) + 3DoF.
 16. **손 입력 이미지**: ARCore 3번째 스트림(또는 Camera2) YUV 640x480을 네이티브에서 RGBA로 변환해 Bitmap으로
-    MediaPipe에 넣습니다. 가로 모드(ROTATION_90)에서 Note8 후면 센서(방향 90°) 이미지는 이미 똑바로 서 있으므로
+    MediaPipe에 넣습니다. 가로 모드(ROTATION_90)에서 후면 센서(일반적인 방향 90°, Note8·Flip5 동일) 이미지는 이미 똑바로 서 있으므로
     회전하지 않습니다. 동시에 한 프레임만 처리(진행 중이면 새 프레임은 버림)해 지연이 쌓이지 않게 합니다.
 17. **손 3D 위치**: MediaPipe world landmarks(미터, 손 중심 기준 모양)를 손바닥 폭(검지 MCP 5 ↔ 새끼 MCP 17,
     기본 7.5cm)으로 스케일한 뒤, 2D 랜드마크에 재투영 오차가 최소가 되는 평행이동을 가중 선형 최소제곱으로 풉니다
@@ -294,7 +341,7 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
     5단계 View 패널이 같은 이벤트 모델(DOWN/MOVE/UP + uv)을 씁니다.
 29. **패널 렌더링**: OES 텍스처 ← SurfaceTexture ← 비공개 VirtualDisplay(`OWN_CONTENT_ONLY`, 권한 불필요) ←
     Presentation(어두운 Material 테마)에 일반 Android View를 올립니다. 1000px = 1m, 200dpi(1.25배).
-    런처 760×540px(0.76×0.54m), 설정 640×760, 디버그 600×520. 1.1–1.15m 원 위에 배치, 설정/디버그는 런처 기준
+    런처 760×540px(0.76×0.54m), 설정 640×760, 디버그 640×700(스크롤). 1.1–1.15m 원 위에 배치, 설정/디버그는 런처 기준
     좌/우 40°. 모서리 둥글림·호버 테두리는 OES 셰이더에서 처리.
 30. **패널 입력**: 공간 InputEvent를 패널 픽셀 좌표의 MotionEvent(SOURCE_TOUCHSCREEN)로 바꿔 메인 스레드에서
     Presentation decor view에 전달. 패널당 동시에 한 포인터. 누른 뒤 14px 안의 움직임은 전달하지 않아
@@ -316,6 +363,7 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
     GPU(삼성 Exynos Mali): `/sys/kernel/gpu/gpu_governor` → performance, 없으면 Booster, `gpu_min_clock` = `gpu_max_clock`.
     그 밖의 devfreq GPU(이름에 mali/gpu) → performance. 화면: `screen_off_timeout`=2147483647,
     `screen_brightness_mode`=0, `peak/min_refresh_rate`=60(Note8은 60Hz 고정 패널이라 사실상 무변화).
+    Flip5(Snapdragon/Adreno)에서 바뀐 점은 45번.
     설정에서 끄고 켜면 즉시 복원/재적용. 루트가 없으면 이 옵션들은 비활성이고, 60Hz는 루트 없이
     `preferredDisplayModeId`로만 요청하며 화면은 `FLAG_KEEP_SCREEN_ON`으로 켜 둡니다.
 36. **발열 대응**: 2초마다 배터리 온도(ACTION_BATTERY_CHANGED)와 가장 뜨거운 CPU/GPU thermal zone을 읽어
@@ -323,10 +371,49 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
     WARM: 손 20fps·절반 해상도(320×240 처리). HOT: 손 15fps, 렌더 배율 ≤0.75, MSAA ≤2.
     CRITICAL: 손 10fps, 배율 ≤0.65, MSAA 끔. "카메라 해상도 하향"은 손 처리 해상도를 절반으로 낮추는 방식입니다.
     ARCore 카메라 설정을 바꾸려면 세션을 다시 시작해야 하고 그동안 추적이 끊기므로 640×480 스트림은 유지합니다.
-    커널 자체의 열 제한은 그 위에서 그대로 동작합니다.
+    커널 자체의 열 제한은 그 위에서 그대로 동작합니다. Android 10+/11+의 시스템 발열 API는 46번.
 37. **디버그 HUD**: 머리에 고정된 HUD 대신 Home Space의 디버그 패널로 둡니다(시야를 가리지 않고 옮기거나 닫을 수 있음).
     0.5초마다 갱신, governor 요약은 3초마다 읽습니다.
 38. **안정성(30분)**: 손 추적은 동시에 한 프레임만 처리하고 버퍼·Bitmap을 재사용, draw list는 고정 크기 direct buffer,
     패널은 보일 때만 갱신, MotionEvent는 즉시 recycle. 발열 단계가 올라가면 렌더 배율부터 낮춰 60fps를 우선합니다.
 39. **Release**: `v*` 태그를 push하면 같은 디버그 서명 APK가 `note8vr-debug.apk`로 Release에 붙습니다
     (`git tag v0.1.0 && git push origin v0.1.0`). versionName = 태그명(`v` 제외).
+40. **대상 기기 변경**: 주 대상을 Galaxy Z Flip5(SM-F731x, Snapdragon 8 Gen 2 / Adreno 740, 6.7" 2640×1080 120Hz,
+    One UI 9 / Android 17)로 바꿨습니다. 패키지·applicationId(`dev.note8vr`)·저장소 이름은 그대로 둡니다
+    (바꾸면 기존 설치 위에 `pm install -r`로 덮어쓸 수 없고 설정·스크립트가 모두 바뀜). Note8은 프로필로 계속 지원합니다.
+41. **기기 프로필**: `Build.MODEL`이 `SM-F731`로 시작(또는 `Build.DEVICE` `b5q`)하면 Flip5, `SM-N950`이면 Note8,
+    그 밖은 Note8과 같은 기본값. 프로필은 **기본값만** 정합니다. 사용자가 바꾼 값은 저장되어 그대로 우선하며,
+    카메라 오프셋은 설정 패널의 "Reset to … default"로 프로필 값으로 되돌릴 수 있습니다.
+42. **Flip5 카메라 오프셋**: 가로 모드(위쪽이 왼쪽)로 펼쳤을 때 후면 카메라는 Flex Window 아래쪽, 힌지 바로 옆에 있어
+    화면 기준 중앙에서 약 2cm 왼쪽·2.3cm 위, 두께 6.9mm. 그래서 머리 중심 = 카메라 기준 x +2.0cm, y −2.3cm,
+    z +8.8cm(Note8보다 1.7mm 얇음). 사양·사진으로 추정한 값이라 오차가 ±1cm 있을 수 있습니다(7단계 확인 항목).
+43. **디스플레이 컷아웃**: Flip5 안쪽 화면은 펀치홀이 있어 기본 모드에서는 가로 화면의 그쪽 짧은 변이 레터박스됩니다.
+    그러면 GL 화면이 2640px보다 좁고 한쪽으로 밀려 렌즈 중심과 어긋나므로 `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`
+    (API 30+, 28–29는 `SHORT_EDGES`)로 화면 전체에 그립니다. 펀치홀은 한쪽 눈 바깥쪽 가장자리라 거의 안 보입니다.
+    로그와 디버그 패널에서 GL surface와 실제 화면 크기를 비교해 보여 줍니다.
+44. **60Hz 고정(120Hz 패널)**: 루트 없이 `preferredDisplayModeId`(+`preferredRefreshRate`)로 60Hz 모드를 고르고,
+    GL Surface에 `setFrameRate(60, FIXED_SOURCE, CHANGE_FRAME_RATE_ALWAYS)`를, Android 15+에서는 터치 부스트를 끕니다
+    (`Window.setFrameRateBoostOnTouchEnabled(false)`; compileSdk 34라 리플렉션 호출). 터치 부스트가 켜져 있으면
+    박스 버튼(화면 터치)마다 120Hz로 바뀌어 프레임 간격이 흔들립니다. 120Hz 옵션은 두지 않았습니다: 사양의 목표가
+    60fps이고, 작은 Flip 본체에서 GPU 부하·발열이 두 배가 되며 손 입력 평활 값은 60Hz 기준으로 맞췄기 때문입니다.
+45. **루트 옵션(Flip5)**: GPU는 Adreno kgsl devfreq(`/sys/class/devfreq/*kgsl-3d0*`, 기본 `msm-adreno-tz`) →
+    performance, 삼성 `/sys/kernel/gpu`가 있으면 그것도. GPU 버스(`gpubw`)는 건드리지 않습니다. 이 두 경로는 같은 값을
+    가리킬 수 있어 한쪽을 쓴 뒤 다른 쪽을 읽으면 우리 값이 "원래 값"으로 저장되므로, **모든 원래 값을 먼저 저장한 뒤**
+    씁니다. 화면 옵션은 삼성 "모션 부드럽게 표시"(`secure refresh_rate_mode`)도 0(표준 60Hz)으로 — 키가 있을 때만.
+    **Flip5에서는 Performance governors 기본값을 끔**: Snapdragon 8 Gen 2는 기본 governor로 이 앱을 60fps로 충분히
+    돌리고, 최고 클럭 고정은 작은 본체·3700mAh 배터리에서 발열만 앞당겨 발열 단계 하향이 더 빨리 옵니다.
+    옵션 자체는 설정에서 켤 수 있습니다(Note8 기본값은 켬 그대로).
+46. **발열(Android 10+/11+)**: 최신 Android는 앱이 `/sys/class/thermal`을 읽지 못하는 경우가 많아
+    `PowerManager.getThermalHeadroom(10s)`(API 30+, 1.0 = 심한 스로틀링 시작)를 SoC 신호로 씁니다:
+    0.70/0.85/0.95에서 WARM/HOT/CRITICAL, 내려올 때 0.05 히스테리시스. 시스템 발열 상태(API 29+)도 반영
+    (light→WARM, moderate→HOT, severe 이상→CRITICAL). 배터리 온도 기준(40/43/46°C)은 그대로. headroom이 없을 때만
+    thermal zone 온도를 단계 판단에 쓰고(Snapdragon은 코어별 zone이 순간적으로 튀므로), 있으면 표시만 합니다.
+    zone 목록에서 `socd`(전압 강하 제한, 온도 아님)·PMIC·배터리 등은 뺍니다.
+47. **힌지**: `Sensor.TYPE_HINGE_ANGLE`(API 30+)로 170° 이상이면 펼침, 165° 미만이면 접힘(히스테리시스).
+    접혀 있어도 렌더링은 계속하고 런처 상단·디버그 패널·로그에 경고만 띄웁니다(박스 안에서 살짝 덜 펴진 정도로
+    앱이 멈추면 더 불편함).
+48. **SDK 수준**: targetSdk/compileSdk는 34로 둡니다. Android 17도 targetSdk 34 앱을 설치·실행하며, 35+로 올리면
+    edge-to-edge 강제 등 동작 변경이 생기지만 이 앱에 얻는 것은 없습니다. 16KB 페이지: Flip5는 OS 업데이트 후에도
+    4KB 커널을 유지하므로 변경하지 않았습니다.
+49. **Flip5 렌더 기본값**: 렌더 배율 1.0(Adreno 740은 2640×1080 양안 + 4x MSAA에 여유가 있음), MSAA 4x.
+    발열 단계의 상한(HOT ≤0.75, CRITICAL ≤0.65)은 그대로 적용됩니다.

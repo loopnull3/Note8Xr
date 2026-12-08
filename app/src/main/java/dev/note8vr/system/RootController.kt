@@ -8,9 +8,11 @@ import java.util.concurrent.Executors
 
 /**
  * Root-only session tweaks (libsu), automatically disabled without root:
- *  - CPU (cpufreq policies) and GPU (Samsung /sys/kernel/gpu, devfreq) governors
- *    to performance while a VR session runs
+ *  - CPU (cpufreq policies) and GPU governors to performance while a VR session
+ *    runs: Samsung /sys/kernel/gpu (Exynos Mali, also on Snapdragon), Adreno
+ *    kgsl devfreq, other devfreq GPUs
  *  - screen timeout off, auto-brightness off, refresh rate pinned to 60 Hz
+ *    (AOSP peak/min refresh rate, Samsung motion smoothness)
  *
  * Every original value is saved to SharedPreferences before it is changed and
  * written back at the end of the session, and also at the next start if the
@@ -98,28 +100,31 @@ class RootController(context: Context, private val settings: AppSettings) {
     }
 
     private fun applyGovernors() {
+        val writes = ArrayList<Pair<String, String>>()
         for (path in cpuGovernorPaths()) {
             val available = readFile(path.replaceAfterLast('/', "scaling_available_governors"))
             if (available != null && !available.split(' ').contains(PERFORMANCE)) continue
-            setFile(path, PERFORMANCE)
+            writes.add(path to PERFORMANCE)
         }
-        // Samsung Exynos Mali: /sys/kernel/gpu (governor names differ from cpufreq).
+        // Samsung /sys/kernel/gpu (Exynos Mali; Snapdragon models expose it too). Governor names differ from cpufreq.
         val gpuAvail = readFile("$SAMSUNG_GPU/gpu_available_governor")
         if (gpuAvail != null) {
             val names = gpuAvail.split(' ', '\n').filter { it.isNotBlank() }
             val choice = names.firstOrNull { it.equals(PERFORMANCE, true) }
                 ?: names.firstOrNull { it.equals("Booster", true) }
-            if (choice != null) setFile("$SAMSUNG_GPU/gpu_governor", choice)
+            if (choice != null) writes.add("$SAMSUNG_GPU/gpu_governor" to choice)
             val max = readFile("$SAMSUNG_GPU/gpu_max_clock")?.trim()
-            if (!max.isNullOrEmpty() && readFile("$SAMSUNG_GPU/gpu_min_clock") != null) setFile("$SAMSUNG_GPU/gpu_min_clock", max)
+            if (!max.isNullOrEmpty() && readFile("$SAMSUNG_GPU/gpu_min_clock") != null) writes.add("$SAMSUNG_GPU/gpu_min_clock" to max)
         }
-        // Generic devfreq GPUs.
+        // devfreq GPUs: Adreno (…kgsl-3d0, default governor msm-adreno-tz), Mali. Not the GPU bus ("gpubw").
         for (dir in sh("ls -d /sys/class/devfreq/* 2>/dev/null")) {
-            if (!dir.contains("mali", true) && !dir.contains("gpu", true)) continue
+            val name = dir.substringAfterLast('/').lowercase()
+            if (listOf("kgsl", "mali", "gpu").none { name.contains(it) } || name.contains("bw")) continue
             val avail = readFile("$dir/available_governors") ?: continue
-            if (avail.split(' ').contains(PERFORMANCE)) setFile("$dir/governor", PERFORMANCE)
+            if (avail.split(' ').contains(PERFORMANCE)) writes.add("$dir/governor" to PERFORMANCE)
         }
-        Log.i(TAG, "governors set to performance")
+        setFiles(writes)
+        Log.i(TAG, "governors set to performance: ${writes.joinToString { it.first }}")
     }
 
     private fun applyDisplay() {
@@ -127,6 +132,9 @@ class RootController(context: Context, private val settings: AppSettings) {
         setSetting("system", "screen_brightness_mode", "0")
         setSetting("system", "peak_refresh_rate", "60.0")
         setSetting("system", "min_refresh_rate", "60.0")
+        // Samsung motion smoothness (0 = standard 60 Hz, otherwise adaptive/high). Only where the key exists.
+        val mode = sh("settings get secure $SAMSUNG_REFRESH_MODE").firstOrNull()?.trim()
+        if (mode != null && mode != "null") setSetting("secure", SAMSUNG_REFRESH_MODE, "0")
         Log.i(TAG, "screen timeout off, auto-brightness off, 60 Hz")
     }
 
@@ -136,15 +144,23 @@ class RootController(context: Context, private val settings: AppSettings) {
         return sh("ls /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor 2>/dev/null")
     }
 
-    /** Writes [value] to a sysfs file after saving the original (once per session). */
-    private fun setFile(path: String, value: String) {
-        val key = "file:$path"
-        if (!saved.contains(key)) {
-            val original = readFile(path)?.trim() ?: return
+    /**
+     * Writes sysfs files after saving their originals (once per session). Every original is read
+     * before the first write: some nodes are aliases of others (Samsung /sys/kernel/gpu over the
+     * kgsl devfreq governor), and reading one after writing the other would save our own value.
+     */
+    private fun setFiles(writes: List<Pair<String, String>>) {
+        for ((path, _) in writes) {
+            val key = "file:$path"
+            if (saved.contains(key)) continue
+            val original = readFile(path)?.trim() ?: continue
             saved.edit().putString(key, original).commit()
         }
-        val r = Shell.cmd("chmod 644 '$path' 2>/dev/null; echo '$value' > '$path'").exec()
-        if (!r.isSuccess) Log.w(TAG, "write $path failed: ${r.err}")
+        for ((path, value) in writes) {
+            if (!saved.contains("file:$path")) continue
+            val r = Shell.cmd("chmod 644 '$path' 2>/dev/null; echo '$value' > '$path'").exec()
+            if (!r.isSuccess) Log.w(TAG, "write $path failed: ${r.err}")
+        }
     }
 
     private fun setSetting(ns: String, key: String, value: String) {
@@ -183,7 +199,7 @@ class RootController(context: Context, private val settings: AppSettings) {
 
     private fun refreshSummaryNow() {
         val cpu = cpuGovernorPathsReadable().mapNotNull { readFile(it)?.trim() }.distinct()
-        val gpu = readFile("$SAMSUNG_GPU/gpu_governor")?.trim()
+        val gpu = (readFile("$SAMSUNG_GPU/gpu_governor") ?: readFile(KGSL_GOVERNOR))?.trim()
         governorSummary = buildString {
             append("cpu ").append(if (cpu.isEmpty()) "?" else cpu.joinToString("/"))
             if (gpu != null) append(" · gpu ").append(gpu)
@@ -219,5 +235,7 @@ class RootController(context: Context, private val settings: AppSettings) {
         private const val TAG = "note8vr.Root"
         private const val PERFORMANCE = "performance"
         private const val SAMSUNG_GPU = "/sys/kernel/gpu"
+        private const val KGSL_GOVERNOR = "/sys/class/kgsl/kgsl-3d0/devfreq/governor"
+        private const val SAMSUNG_REFRESH_MODE = "refresh_rate_mode"
     }
 }
