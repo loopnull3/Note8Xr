@@ -55,6 +55,10 @@ class TrackingManager(private val context: Context, private val settings: AppSet
         }
 
     val cameraFps: Float get() = arCore?.cameraFps ?: camera2?.cameraFps ?: 0f
+    /** Render-world pose of the physical camera for the latest frame (GL thread). */
+    val latestCameraPose: Pose? get() = lastCameraRender
+    /** Frame rate the camera was asked for (30 or 60). */
+    val cameraFpsTarget: Int get() = arCore?.cameraFpsTarget ?: camera2?.fpsTarget ?: 0
     val imageIntrinsics: CameraIntrinsics? get() = arCore?.imageIntrinsics ?: camera2?.imageIntrinsics
 
     init {
@@ -95,7 +99,7 @@ class TrackingManager(private val context: Context, private val settings: AppSet
     }
 
     private fun decideMode(activity: Activity) {
-        if (settings.useArCore) {
+        if (settings.useArCore && !settings.wideHandCamera) {
             try {
                 when (ArCoreApk.getInstance().requestInstall(activity, !installRequested)) {
                     ArCoreApk.InstallStatus.INSTALL_REQUESTED -> {
@@ -109,6 +113,7 @@ class TrackingManager(private val context: Context, private val settings: AppSet
                 }
                 val tracker = ArCoreTracker(context)
                 tracker.focusAuto = settings.autoFocus
+                tracker.prefer60fps = settings.camera60fps
                 tracker.create()
                 tracker.imageListener = imageListener
                 if (oesTexture != 0) tracker.onGlSurfaceCreated(oesTexture)
@@ -123,7 +128,7 @@ class TrackingManager(private val context: Context, private val settings: AppSet
                 statusText = "ARCore unavailable: ${t.javaClass.simpleName}"
             }
         }
-        val c2 = Camera2Tracker(context)
+        val c2 = Camera2Tracker(context, preferWide = settings.wideHandCamera, prefer60fps = settings.camera60fps)
         c2.imageListener = imageListener
         if (oesTexture != 0) c2.onGlSurfaceCreated(oesTexture)
         camera2 = c2
@@ -180,7 +185,11 @@ class TrackingManager(private val context: Context, private val settings: AppSet
                 c2?.update()
                 statusText = when {
                     c2?.lastError != null -> "3DoF (camera error: ${c2.lastError})"
-                    c2?.isRunning == true -> if (settings.useArCore) "3DoF (ARCore unavailable)" else "3DoF (ARCore off)"
+                    c2?.isRunning == true -> when {
+                        settings.wideHandCamera -> "3DoF (${c2.cameraLabel} hand camera)"
+                        settings.useArCore -> "3DoF (ARCore unavailable)"
+                        else -> "3DoF (ARCore off)"
+                    }
                     else -> "3DoF (camera starting)"
                 }
             }

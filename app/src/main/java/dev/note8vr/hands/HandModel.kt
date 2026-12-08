@@ -34,6 +34,9 @@ object HandJoint {
     )
 
     val TIPS = intArrayOf(THUMB_TIP, INDEX_TIP, MIDDLE_TIP, RING_TIP, PINKY_TIP)
+
+    /** Parent of each joint in the kinematic chain (wrist is the root). */
+    val PARENT = intArrayOf(-1, 0, 1, 2, 3, 0, 5, 6, 7, 0, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19)
 }
 
 enum class Handedness { LEFT, RIGHT }
@@ -45,10 +48,13 @@ enum class Handedness { LEFT, RIGHT }
  * less noisy than the absolute position (monocular depth).
  */
 class HandObservation(
-    val handedness: Handedness,
+    /** MediaPipe's handedness (already un-mirrored for the rear camera), null when missing. */
+    val label: Handedness?,
     val score: Float,
-    /** Sensor timestamp of the camera image. */
+    /** Sensor timestamp of the camera image (key for the camera pose history). */
     val captureNs: Long,
+    /** Capture time in CLOCK_BOOTTIME (same clock as render times). */
+    val captureBootNs: Long,
     /** CLOCK_BOOTTIME when the result became available. */
     val arrivalNs: Long,
     /** Wrist position in world. */
@@ -57,6 +63,9 @@ class HandObservation(
     val local: Array<Vec3>,
     /** Camera-frame rays (z = -1) through the 2D landmarks, for the debug overlay. */
     val rays2d: Array<Vec3>,
-    /** Camera pose of the frame (for the 2D overlay). */
+    /** Camera pose of the frame (for the 2D overlay and the depth direction). */
     val cameraPose: dev.note8vr.math.Pose,
+    /** Palm center in the image, normalized 0..1 (x right, y down). */
+    val imageX: Float,
+    val imageY: Float,
 )

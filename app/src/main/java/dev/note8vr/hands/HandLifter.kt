@@ -9,11 +9,14 @@ import kotlin.math.sqrt
  * Lifts MediaPipe 2D landmarks + metric world landmarks to 3D camera space.
  *
  * MediaPipe's world landmarks give the hand shape in meters around the hand
- * center (camera-aligned axes: x right, y down, z away). We rescale that
- * shape so the palm width (index MCP 5 to pinky MCP 17) equals the
- * configured value, then solve the 3D translation t that best reprojects the
- * shape onto the 2D landmarks with the camera intrinsics (linear least
- * squares, 3 unknowns):
+ * center. The landmark model sees a crop around the hand, so its z axis is
+ * the viewing direction of that crop (the ray to the hand), not the optical
+ * axis: for a hand 30° off-center the shape comes out tilted by 30°. We
+ * rotate the shape from the crop frame to the camera frame (z -> ray through
+ * the palm center), rescale it so the palm width (index MCP 5 to pinky MCP
+ * 17) equals the configured value, then solve the 3D translation t that best
+ * reprojects the shape onto the 2D landmarks with the camera intrinsics
+ * (linear least squares, 3 unknowns):
  *   fx*tx + (cx-u)*tz = (u-cx)*Wz - fx*Wx
  *   fy*ty + (cy-v)*tz = (v-cy)*Wz - fy*Wy
  */
@@ -41,6 +44,27 @@ object HandLifter {
         if (modelPalm < 1e-3f) return false
         val s = palmWidth / modelPalm
 
+        // Ray through the palm center (wrist + 4 MCPs) in the CV camera frame.
+        var pu = 0f
+        var pv = 0f
+        for (j in PALM) {
+            pu += norm[j * 2] * k.width
+            pv += norm[j * 2 + 1] * k.height
+        }
+        pu /= PALM.size
+        pv /= PALM.size
+        val r = rotationZTo((pu - k.cx) / k.fx, (pv - k.cy) / k.fy)
+        // Shape in the camera frame: R * s * world.
+        val shape = FloatArray(HandJoint.COUNT * 3)
+        for (i in 0 until HandJoint.COUNT) {
+            val x = world[i * 3] * s
+            val y = world[i * 3 + 1] * s
+            val z = world[i * 3 + 2] * s
+            shape[i * 3] = r[0] * x + r[1] * y + r[2] * z
+            shape[i * 3 + 1] = r[3] * x + r[4] * y + r[5] * z
+            shape[i * 3 + 2] = r[6] * x + r[7] * y + r[8] * z
+        }
+
         // Accumulate the normal equations A^T A t = A^T b.
         var a00 = 0.0; var a02 = 0.0; var a11 = 0.0; var a12 = 0.0; var a22 = 0.0
         var b0 = 0.0; var b1 = 0.0; var b2 = 0.0
@@ -48,9 +72,9 @@ object HandLifter {
             val w = WEIGHTS[i].toDouble()
             val u = norm[i * 2] * k.width
             val v = norm[i * 2 + 1] * k.height
-            val wx = world[i * 3] * s
-            val wy = world[i * 3 + 1] * s
-            val wz = world[i * 3 + 2] * s
+            val wx = shape[i * 3]
+            val wy = shape[i * 3 + 1]
+            val wz = shape[i * 3 + 2]
             // u row: [fx, 0, cx-u] t = (u-cx)*wz - fx*wx
             val cu = (k.cx - u).toDouble()
             val ru = ((u - k.cx) * wz - k.fx * wx).toDouble()
@@ -77,13 +101,38 @@ object HandLifter {
         if (!(tz > 0.08 && tz < 2.5)) return false
 
         for (i in 0 until HandJoint.COUNT) {
-            val x = world[i * 3] * s + tx.toFloat()
-            val y = world[i * 3 + 1] * s + ty.toFloat()
-            val z = world[i * 3 + 2] * s + tz.toFloat()
+            val x = shape[i * 3] + tx.toFloat()
+            val y = shape[i * 3 + 1] + ty.toFloat()
+            val z = shape[i * 3 + 2] + tz.toFloat()
             // CV camera (x right, y down, z forward) -> GL camera (x right, y up, z back)
             out[i] = Vec3(x, -y, -z)
         }
         return true
+    }
+
+    private val PALM = intArrayOf(HandJoint.WRIST, HandJoint.INDEX_MCP, HandJoint.MIDDLE_MCP, HandJoint.RING_MCP, HandJoint.PINKY_MCP)
+
+    /**
+     * Row-major rotation taking the optical axis (0, 0, 1) to the direction (x, y, 1) normalized
+     * (smallest rotation, about the axis z × d). Public for tests.
+     */
+    fun rotationZTo(x: Float, y: Float): FloatArray {
+        val n = sqrt(x * x + y * y + 1f)
+        val dx = x / n
+        val dy = y / n
+        val dz = 1f / n
+        // Rodrigues with axis a = z × d = (-dy, dx, 0) / |..|, cos = dz, sin = |z × d|.
+        val sin = sqrt(dx * dx + dy * dy)
+        if (sin < 1e-6f) return floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+        val ax = -dy / sin
+        val ay = dx / sin
+        val c = dz
+        val t = 1f - c
+        return floatArrayOf(
+            c + ax * ax * t, ax * ay * t, ay * sin,
+            ax * ay * t, c + ay * ay * t, -ax * sin,
+            -ay * sin, ax * sin, c,
+        )
     }
 
     /** Determinant of the row-major 3x3 matrix [[a,b,c],[d,e,f],[g,h,i]]. */

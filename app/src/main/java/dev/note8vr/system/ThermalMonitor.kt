@@ -25,18 +25,18 @@ import java.io.File
  */
 class ThermalMonitor(private val context: Context) {
     enum class Level(
-        /** Max hand tracking submissions per second. */
-        val handFps: Float,
+        /** Fraction of the device's hand tracking rate (DeviceProfile.handFpsMax): 30 fps -> 30/20/15/10. */
+        val handFpsScale: Float,
         /** Process camera images for hands at half resolution. */
         val handHalfRes: Boolean,
         /** Upper bound for the render scale. */
         val renderScaleCap: Float,
         val msaaCap: Int,
     ) {
-        NORMAL(30f, false, 1f, 4),
-        WARM(20f, true, 1f, 4),
-        HOT(15f, true, 0.75f, 2),
-        CRITICAL(10f, true, 0.65f, 0),
+        NORMAL(1f, false, 1f, 4),
+        WARM(0.67f, true, 1f, 4),
+        HOT(0.5f, true, 0.75f, 2),
+        CRITICAL(0.34f, true, 0.65f, 0),
     }
 
     @Volatile var level = Level.NORMAL

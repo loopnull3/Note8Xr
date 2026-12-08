@@ -3,6 +3,7 @@ package dev.note8vr
 import android.app.Activity
 import dev.note8vr.hands.HandRenderer
 import dev.note8vr.hands.HandTracker
+import dev.note8vr.hands.TrackingZoneHint
 import dev.note8vr.input.HandInteraction
 import dev.note8vr.input.InputSystem
 import dev.note8vr.input.PointerVisuals
@@ -86,6 +87,7 @@ class XrRuntime(
             }
         }
         thermal.onLevelChanged = { applyThermal(it) }
+        applyThermal(thermal.level)
         shell = Shell(scene, panelHost, this, eyeHeight)
         handInput.onPalmUp = { shell.toggleLauncher(ctx.head) }
         scene.environment.passthroughDrawer = tracking::drawPassthrough
@@ -98,12 +100,14 @@ class XrRuntime(
     /** Applies the limits of a thermal level (or none when auto-degrade is off). */
     private fun applyThermal(level: ThermalMonitor.Level) {
         val l = if (settings.thermalAutoDegrade) level else ThermalMonitor.Level.NORMAL
-        hands.maxFps = l.handFps
+        hands.maxFps = handFpsFor(l)
         hands.halfResolution = l.handHalfRes
         renderScaleCap = l.renderScaleCap
         msaaCap = l.msaaCap
         optionsDirty = true
     }
+
+    private fun handFpsFor(l: ThermalMonitor.Level) = (settings.profile.handFpsMax * l.handFpsScale).coerceAtLeast(10f)
 
     // ---- ShellActions (main thread) ---------------------------------------------------
 
@@ -155,12 +159,16 @@ class XrRuntime(
         }
         sb.append("render   %5.1f fps  scale %.2f  msaa %d\n".format(renderFps.fps, settings.renderScale, settings.msaa))
         sb.append("tracking %s\n".format(tracking.statusText))
-        sb.append("camera   %5.1f fps  (%s)\n".format(tracking.cameraFps, tracking.mode.name.lowercase()))
+        sb.append("camera   %5.1f/%d fps  (%s)\n".format(tracking.cameraFps, tracking.cameraFpsTarget, tracking.mode.name.lowercase()))
         val h = hands
-        sb.append("hands    %5.1f fps  %s  latency %.0f ms\n".format(h.fps, h.delegateName, h.latencyMs))
+        sb.append("hands    %5.1f/%.0f fps  %s  infer %.0f ms\n".format(h.fps, h.maxFps, h.delegateName, h.latencyMs))
+        sb.append("         cam->result %.0f ms  cam->display %.0f ms%s\n".format(
+            h.captureToResultMs, h.displayLatencyMs, if (h.clockAligned) "" else " (est.)"))
+        sb.append("         detect %.0f%%  both %.0f%%  img %s%s\n".format(
+            h.detectRate * 100f, h.twoHandRate * 100f, h.imageSize, if (settings.wideHandCamera) " ultra-wide" else ""))
         val l = if (h.left.isTracked) "L tracked" else "L -"
         val r = if (h.right.isTracked) "R tracked" else "R -"
-        sb.append("         %s   %s\n".format(l, r))
+        sb.append("         %s   %s   lost: edge %d / in view %d  swaps %d\n".format(l, r, h.lostAtEdge, h.lostInView, h.sideSwaps))
         h.lastError?.let { sb.append("         error: %s\n".format(it.take(60))) }
         val p = headPosition
         sb.append("head     x %+.2f  y %+.2f  z %+.2f m\n".format(p.x, p.y, p.z))
@@ -171,7 +179,7 @@ class XrRuntime(
         if (!th.socC.isNaN()) sb.append("         soc %.0f°C (%s)\n".format(th.socC, th.socZone))
         if (th.level != ThermalMonitor.Level.NORMAL && settings.thermalAutoDegrade) {
             sb.append("         limits: hands %.0f fps%s, scale ≤%.2f, msaa ≤%d\n".format(
-                th.level.handFps, if (th.level.handHalfRes) " half-res" else "", th.level.renderScaleCap, th.level.msaaCap))
+                handFpsFor(th.level), if (th.level.handHalfRes) " half-res" else "", th.level.renderScaleCap, th.level.msaaCap))
         }
         sb.append("governor %s\n".format(root.governorSummary))
         sb.append("root     %s\n".format(rootStatus()))
@@ -267,6 +275,7 @@ class XrRuntime(
         drawList.clear()
         scene.draw(drawList, ctx)
         handInput.draw(drawList, ctx)
+        if (settings.handTracking) TrackingZoneHint.draw(drawList, ctx, hands, tracking)
         if (settings.handOverlay2d) {
             for (h in hands.hands) HandRenderer.drawOverlay2d(drawList, h, settings.passthroughDepth)
         }

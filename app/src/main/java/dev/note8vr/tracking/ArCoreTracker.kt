@@ -34,6 +34,9 @@ import java.util.concurrent.TimeUnit
  * Camera2 device. ARCore gets its own surfaces (GPU texture + tracking
  * stream); the app adds an ImageReader (YUV_420_888, 640x480) whose frames
  * go to hand tracking.
+ *
+ * Camera configs are tried in order: 60 fps (when asked for and offered),
+ * then 30 fps, and only if neither can add the app stream, 30 fps without it.
  */
 class ArCoreTracker(private val context: Context) {
 
@@ -48,6 +51,10 @@ class ArCoreTracker(private val context: Context) {
 
     var imageListener: CameraImageListener? = null
     @Volatile var focusAuto = true
+    /** Try a 60 fps camera config first (set before [create]). */
+    var prefer60fps = false
+    @Volatile var cameraFpsTarget = 30
+        private set
 
     @Volatile var imageIntrinsics: CameraIntrinsics? = null
         private set
@@ -82,26 +89,31 @@ class ArCoreTracker(private val context: Context) {
     private var cameraFrames = 0
     private var cameraFpsWindowStart = 0L
     private var useAppSurface = true
+    private var configCandidates: List<CameraConfig> = emptyList()
+    private var configIndex = 0
 
     /** Creates and configures the ARCore session. Throws if ARCore can't run. */
     fun create() {
         val s = Session(context, EnumSet.of(Session.Feature.SHARED_CAMERA))
-        val filter = CameraConfigFilter(s)
-            .setTargetFps(EnumSet.of(CameraConfig.TargetFps.TARGET_FPS_30))
-            .setDepthSensorUsage(EnumSet.of(CameraConfig.DepthSensorUsage.DO_NOT_USE))
-            .setFacingDirection(CameraConfig.FacingDirection.BACK)
-        val configs = s.getSupportedCameraConfigs(filter)
-        // Prefer a 640x480 CPU image and the smallest GPU texture (cheapest passthrough).
-        val chosen = configs.minByOrNull { c ->
-            val img = c.imageSize
-            val tex = c.textureSize
-            val imgPenalty = if (img.width == 640 && img.height == 480) 0 else 10_000_000
-            imgPenalty + tex.width * tex.height
+        fun best(fps: CameraConfig.TargetFps): CameraConfig? {
+            val filter = CameraConfigFilter(s)
+                .setTargetFps(EnumSet.of(fps))
+                .setDepthSensorUsage(EnumSet.of(CameraConfig.DepthSensorUsage.DO_NOT_USE))
+                .setFacingDirection(CameraConfig.FacingDirection.BACK)
+            // Prefer a 640x480 CPU image and the smallest GPU texture (cheapest passthrough).
+            return s.getSupportedCameraConfigs(filter).minByOrNull { c ->
+                val img = c.imageSize
+                val tex = c.textureSize
+                val imgPenalty = if (img.width == 640 && img.height == 480) 0 else 10_000_000
+                imgPenalty + tex.width * tex.height
+            }
         }
-        if (chosen != null) {
-            s.cameraConfig = chosen
-            Log.i(TAG, "Camera config: image ${chosen.imageSize} texture ${chosen.textureSize} fps ${chosen.fpsRange}")
-        }
+        val c60 = if (prefer60fps) runCatching { best(CameraConfig.TargetFps.TARGET_FPS_60) }.getOrNull() else null
+        val c30 = best(CameraConfig.TargetFps.TARGET_FPS_30)
+        configCandidates = listOfNotNull(c60, c30)
+        configIndex = 0
+        Log.i(TAG, "Camera configs: 60 fps ${if (c60 != null) "available" else if (prefer60fps) "not offered" else "not requested"}")
+        configCandidates.firstOrNull()?.let { applyConfig(s, it) }
         val config = Config(s).apply {
             updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
             focusMode = if (focusAuto) Config.FocusMode.AUTO else Config.FocusMode.FIXED
@@ -116,6 +128,16 @@ class ArCoreTracker(private val context: Context) {
         cameraId = s.cameraConfig.cameraId
         imageWidth = s.cameraConfig.imageSize.width
         imageHeight = s.cameraConfig.imageSize.height
+    }
+
+    /** Selects [c] (session paused). */
+    private fun applyConfig(s: Session, c: CameraConfig) {
+        s.cameraConfig = c
+        cameraId = c.cameraId
+        imageWidth = c.imageSize.width
+        imageHeight = c.imageSize.height
+        cameraFpsTarget = c.fpsRange.upper
+        Log.i(TAG, "Camera config: image ${c.imageSize} texture ${c.textureSize} fps ${c.fpsRange}")
     }
 
     // ---- GL thread -----------------------------------------------------------
@@ -280,7 +302,9 @@ class ArCoreTracker(private val context: Context) {
             val surfaces = ArrayList(shared.arCoreSurfaces)
             imageReader?.surface?.let { if (useAppSurface) surfaces.add(it) }
             for (s in surfaces) builder.addTarget(s)
-            builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(30, 30))
+            // Fixed frame rate: exposure stays at most one frame long (less motion blur on hands),
+            // and the rate does not drop in dim light.
+            builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(cameraFpsTarget, cameraFpsTarget))
             val request = builder.build()
             val callback = shared.createARSessionStateCallback(object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
@@ -293,8 +317,20 @@ class ArCoreTracker(private val context: Context) {
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
-                    Log.e(TAG, "capture session configure failed (appSurface=$useAppSurface)")
-                    if (useAppSurface) {
+                    Log.e(TAG, "capture session configure failed (appSurface=$useAppSurface, ${cameraFpsTarget} fps)")
+                    val s = this@ArCoreTracker.session
+                    if (useAppSurface && s != null && configIndex + 1 < configCandidates.size) {
+                        // e.g. 60 fps + app stream is too much for this camera: try the next config (30 fps).
+                        configIndex++
+                        closeCameraOnThread()
+                        try {
+                            applyConfig(s, configCandidates[configIndex])
+                        } catch (t: Throwable) {
+                            Log.e(TAG, "camera config fallback", t)
+                        }
+                        opening = true
+                        handler?.post { openCamera() }
+                    } else if (useAppSurface) {
                         // Some devices can't add a third stream: retry without the app ImageReader.
                         useAppSurface = false
                         hasAppImageStream = false

@@ -52,8 +52,15 @@ class AppSettings(context: Context, val profile: DeviceProfile = DeviceProfile.d
     var handOverlay2d by bool("hand_overlay_2d", false)
     /** Index MCP (5) to pinky MCP (17) distance used for monocular depth (m). */
     var palmWidth by float("palm_width", 0.075f)
-    /** Extra extrapolation of hand motion beyond the newest result (ms). */
-    var handPredictionMs by float("hand_prediction_ms", 30f)
+    /**
+     * Time constant of the hand motion prediction (ms; 0 = off). The prediction covers the whole
+     * capture-to-display latency, damped by this constant (larger = more lead, more overshoot).
+     */
+    var handPredictionMs by float("hand_prediction_tau_ms", 100f)
+    /** Hands from the ultra-wide camera (much larger hand range) with Camera2: 3DoF only. Needs restart. */
+    var wideHandCamera by bool("wide_hand_camera", false)
+    /** 60 fps camera when the device offers it (lower hand latency, less motion blur). Needs restart. */
+    var camera60fps by bool("camera_60fps", profile.camera60fps)
 
     // Input
     /** Thumb tip to index tip distance that starts a pinch (cm). */
