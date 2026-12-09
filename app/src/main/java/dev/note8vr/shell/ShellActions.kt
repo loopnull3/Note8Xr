@@ -33,4 +33,7 @@ interface ShellActions {
 
     /** Multi-line live diagnostics for the debug panel. */
     fun debugText(): String
+
+    /** What this phone's cameras allow (ultra-wide, two cameras at once, depth sensor), for the settings panel. */
+    fun deviceCheck(): String
 }

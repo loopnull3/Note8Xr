@@ -346,7 +346,7 @@ class Camera2Tracker(
             return if (pixels > 0 && active in 1..pixels) physical * active / pixels else physical
         }
 
-        private fun horizontalFovDeg(ch: CameraCharacteristics): Float {
+        fun horizontalFovDeg(ch: CameraCharacteristics): Float {
             val focal = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull() ?: return 0f
             if (focal <= 0f) return 0f
             return Math.toDegrees(2.0 * kotlin.math.atan(activeSensorWidthMm(ch) / (2.0 * focal))).toFloat()

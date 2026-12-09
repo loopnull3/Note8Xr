@@ -64,6 +64,9 @@ class ArCoreTracker(private val context: Context) {
         private set
     @Volatile var hasAppImageStream = true
         private set
+    /** "camera 0 · Depth API yes · raw depth yes · ToF no" (camera check). */
+    @Volatile var capabilityLine: String? = null
+        private set
 
     val passthrough = PassthroughQuad()
     var cameraTextureId = 0
@@ -122,6 +125,15 @@ class ArCoreTracker(private val context: Context) {
             depthMode = Config.DepthMode.DISABLED
         }
         s.configure(config)
+        capabilityLine = runCatching {
+            val depth = s.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
+            val raw = s.isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY)
+            val tof = s.getSupportedCameraConfigs(
+                CameraConfigFilter(s).setDepthSensorUsage(EnumSet.of(CameraConfig.DepthSensorUsage.REQUIRE_AND_USE)),
+            ).isNotEmpty()
+            "camera ${s.cameraConfig.cameraId} · Depth API ${yn(depth)} · raw depth ${yn(raw)} · ToF ${yn(tof)}"
+        }.getOrElse { "capability query failed: ${it.javaClass.simpleName}" }
+        Log.i(TAG, "ARCore $capabilityLine")
         if (cameraTextureId != 0) s.setCameraTextureName(cameraTextureId)
         session = s
         sharedCamera = s.sharedCamera
@@ -129,6 +141,8 @@ class ArCoreTracker(private val context: Context) {
         imageWidth = s.cameraConfig.imageSize.width
         imageHeight = s.cameraConfig.imageSize.height
     }
+
+    private fun yn(b: Boolean) = if (b) "yes" else "no"
 
     /** Selects [c] (session paused). */
     private fun applyConfig(s: Session, c: CameraConfig) {

@@ -10,9 +10,12 @@ import dev.note8vr.panel.PanelSurface
 /** All user settings as ordinary Android widgets (switches, seek bars) in a scroll view. */
 class SettingsPanel(private val a: ShellActions) : PanelContent {
     private var rootStatus: TextView? = null
+    private var deviceCheck: TextView? = null
 
     override fun onTick() {
         rootStatus?.text = a.rootStatus()
+        val check = a.deviceCheck()
+        deviceCheck?.let { if (it.text.toString() != check) it.text = check }
     }
 
     override fun createView(context: Context, surface: PanelSurface): View {
@@ -25,6 +28,12 @@ class SettingsPanel(private val a: ShellActions) : PanelContent {
         scroll.addView(col)
         col.addView(Ui.text(context, "Settings", 22f, bold = true))
         col.addView(Ui.text(context, "${s.profile.label} · ${dev.note8vr.DeviceProfile.systemSummary}", 13f, Ui.TEXT2))
+
+        col.addView(Ui.section(context, "Device check"))
+        deviceCheck = Ui.text(context, a.deviceCheck(), 14f, Ui.TEXT2).apply {
+            setPadding(Ui.dp(context, 4f), 0, 0, Ui.dp(context, 6f))
+        }
+        col.addView(deviceCheck)
 
         col.addView(Ui.section(context, "Input"))
         col.addView(Ui.switchRow(context, "Hand rays", "Point with the hand, pinch to select", { s.handRays }, { s.handRays = it }))

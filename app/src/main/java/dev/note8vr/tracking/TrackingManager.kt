@@ -63,6 +63,9 @@ class TrackingManager(private val context: Context, private val settings: AppSet
     /** True when hands come from the ultra-wide camera (3DoF). */
     @Volatile var usingWideCamera = false
         private set
+    /** ARCore camera and depth support, once ARCore has started (camera check). */
+    val arCoreCapability: String?
+        get() = arCore?.capabilityLine ?: if (mode == Mode.CAMERA2 || mode == Mode.NONE) "not running (${statusText})" else null
     /** Camera the hands are tracked on ("main", "ultra-wide 104°", ...). */
     val handCameraLabel: String get() = camera2?.cameraLabel ?: if (arCore != null) "main" else "-"
 

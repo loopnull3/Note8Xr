@@ -34,6 +34,17 @@ enum class DeviceProfile(
     GALAXY_Z_FLIP5("Galaxy Z Flip5", 0.020f, -0.023f, 0.088f, 1.0f, rootPerformance = true, foldable = true,
         handFpsMax = 60f),
 
+    /**
+     * Galaxy S26 series (2026). Bar phones: in landscape the rear main camera (middle lens of the column at the
+     * back's top-left) sits left of and above the screen center. Offsets are estimated from the published body
+     * size (S26 149.6x71.7, S26+ 158.4x75.8, Ultra 163.6x78.1 mm) and the usual Galaxy S lens layout, not
+     * measured: fine-tune in Settings -> Camera to eyes offset. S26/S26+ use the Exynos 2600 in Korea and most
+     * regions (Xclipse GPU; the hand tracker falls back to CPU if the GPU delegate fails), the Ultra Snapdragon.
+     */
+    GALAXY_S26("Galaxy S26", 0.048f, -0.022f, 0.09f, 1.0f, rootPerformance = true, foldable = false, handFpsMax = 60f),
+    GALAXY_S26_PLUS("Galaxy S26+", 0.051f, -0.023f, 0.09f, 1.0f, rootPerformance = true, foldable = false, handFpsMax = 60f),
+    GALAXY_S26_ULTRA("Galaxy S26 Ultra", 0.049f, -0.022f, 0.09f, 1.0f, rootPerformance = true, foldable = false, handFpsMax = 60f),
+
     /** Galaxy Note8 (SM-N950x, Exynos 8895): rear camera about 6.9 cm left of the screen center in landscape. */
     GALAXY_NOTE8("Galaxy Note8", 0.069f, 0f, 0.09f, 0.85f, rootPerformance = true, foldable = false,
         handFpsMax = 30f),
@@ -47,6 +58,9 @@ enum class DeviceProfile(
 
         fun detect(model: String = Build.MODEL ?: "", device: String = Build.DEVICE ?: ""): DeviceProfile = when {
             model.startsWith("SM-F731") || device.startsWith("b5q") -> GALAXY_Z_FLIP5
+            model.startsWith("SM-S942") -> GALAXY_S26
+            model.startsWith("SM-S947") -> GALAXY_S26_PLUS
+            model.startsWith("SM-S948") -> GALAXY_S26_ULTRA
             model.startsWith("SM-N950") || device.startsWith("greatlte") || device.startsWith("greatqlte") -> GALAXY_NOTE8
             else -> GENERIC
         }.also { Log.i(TAG, "profile ${it.name} for $model ($device), ${systemSummary}") }

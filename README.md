@@ -1,7 +1,7 @@
 # note8vr — Galaxy Z Flip5 (One UI 9) 자체 VR 런타임
 
 Galaxy Z Flip5(SM-F731x, One UI 9 / Android 17)를 펼쳐서 일반 VR 박스에 끼워 쓰는 독립 VR 앱입니다.
-처음 대상이던 Galaxy Note8(SM-N950N)도 기기 프로필로 계속 지원합니다(기기는 자동 인식).
+처음 대상이던 Galaxy Note8(SM-N950N)과 Galaxy S26 / S26+ / S26 Ultra도 기기 프로필로 지원합니다(모델 번호로 자동 인식).
 Google Cardboard SDK로 렌즈 왜곡과 3DoF 머리 추적을 처리하고, ARCore로 6DoF 위치를,
 MediaPipe로 양손을 추적하며, Android XR과 같은 방식의 공간 UI(Home Space / Full Space,
 시선+핀치, 손 레이)로 조작합니다.
@@ -58,6 +58,23 @@ Settings → Hands → **Ultra-wide hand camera**를 끄세요(앱 재시작). �
   1프레임보다 길어지지는 않음).
 - Settings → Hands → **Palm width**를 자기 손바닥 폭(검지 뿌리~새끼 뿌리, 보통 7–8.5cm)으로 맞추면 깊이가 정확해집니다.
 - 손이 출렁이면 Hand prediction을 낮추고(예: 60ms), 늦게 따라오면 높입니다(기본 100ms).
+
+## 이 폰에서 되는 것 확인 (Device check)
+
+카메라로 할 수 있는 일은 폰마다 다르고 제조사 문서에도 없습니다. 앱이 시작할 때 직접 확인해서
+Settings 맨 위 **Device check**에 보여 줍니다:
+
+| 줄 | 의미 |
+|---|---|
+| `Ultra-wide: YES, own camera id N` | 앱이 초광각을 바로 쓸 수 있음(Ultra-wide hand camera 동작) |
+| `Ultra-wide: HIDDEN …` / `via zoom 0.60x` | 초광각은 있지만 숨은 물리 카메라 또는 줌으로만 접근 가능 — 아직 앱이 이 경로를 쓰지 않음 |
+| `Ultra-wide: NOT available` | 앱이 초광각을 쓸 수 없음(자동으로 ARCore 6DoF) |
+| `Two back cameras at once: YES` | 후면 카메라 두 대를 동시에 열 수 있음 → 6DoF + 초광각 손을 함께 쓸 가능성 |
+| `Depth (ToF) camera: YES` | 깊이 센서가 있음 → 손 깊이를 추정이 아니라 실측할 수 있음 |
+| `ARCore: … Depth API … ToF …` | ARCore가 쓰는 카메라와 깊이 지원 |
+
+전체 보고서는 **다운로드 폴더의 `note8vr_camera_check.txt`**(Android 9 이하는 앱 전용 폴더)와
+`adb logcat -s note8vr.Probe`에 있습니다. 이 파일을 보내 주면 그 폰에서 가능한 경로를 바로 넣을 수 있습니다.
 
 ## 설치 (Termux)
 
@@ -131,7 +148,7 @@ app/src/main/java/dev/note8vr/
   math/                    Vec3 / Quat / Pose / Ray
   render/                  NativeBridge(JNI), DrawList, VrRenderer
   system/                  RootController(libsu: governor·화면 설정 적용/복원), ThermalMonitor(발열 단계),
-                           HingeMonitor(폴더블 힌지 각도)
+                           HingeMonitor(폴더블 힌지 각도), CameraProbe(카메라 기능 확인 → Device check)
 cardboard/                 Cardboard SDK의 Java/proto 부분을 빌드하는 Gradle 모듈
 ```
 
@@ -293,6 +310,17 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
       keeping ARCore`가 찍히고 ARCore 6DoF(`img … main`)로 동작하는가. 끄면 앱이 재시작되고 ARCore 6DoF가 되는가.
 - [ ] 발열 단계에 따라 손 fps가 60 → 40 → 30 → 20(Flip5)으로 내려가는가.
 
+### 9단계 — 기기 확인(Device check) + Galaxy S26 프로필
+
+기기에서 확인할 것:
+- [ ] Settings 맨 위 Device check에 `checking cameras…`가 잠깐 뒤 결과 4줄 + `ARCore: camera 0 · Depth API …`로 바뀌는가.
+- [ ] 다운로드 폴더에 `note8vr_camera_check.txt`가 생기고, 다시 실행하면 새 내용으로 바뀌는가(파일이 늘어나지 않음).
+- [ ] `adb logcat -s note8vr.Probe`에 카메라마다 `[id] back  LEVEL_3  fov …°  focal … mm`, 동시 카메라 조합,
+      `--- result ---`가 찍히는가.
+- [ ] (S26 시리즈) Settings 둘째 줄이 `Galaxy S26` / `Galaxy S26+` / `Galaxy S26 Ultra`인가. 6DoF에서 고개만 돌릴 때
+      세상이 미끄러지면 Camera to eyes offset을 조정(기본값은 추정치).
+- [ ] (S26 / S26+ 엑시노스) `adb logcat -s note8vr.Hands`가 `ready on GPU`인가, CPU로 떨어지는가(Xclipse GPU).
+
 ## 알려진 한계
 
 - 패스스루는 단일 평면(기본 2.5m)이라 가까운 물체의 양안 시차가 맞지 않습니다(카메라 1개).
@@ -307,6 +335,10 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
 - Cardboard SDK의 QR 스캐너는 Google Play 서비스의 (지원 종료된) Mobile Vision 바코드 API를 씁니다.
   One UI 9에서 스캔이 안 되면 건너뛰면 Cardboard v1 기본 파라미터로 동작합니다.
 - Flip5 카메라 위치(오프셋 기본값)는 사양과 사진으로 추정한 값입니다(±1cm). 기기에서 한 번 맞추는 것을 권장합니다.
+  S26 시리즈 값은 본체 크기와 일반적인 렌즈 배치로 추정해 오차가 더 클 수 있습니다(±1.5cm).
+- **휴대폰 깊이 센서**: ARCore 기기 목록에서 후면 ToF(깊이 센서)가 있는 폰은 2019–2020년 모델뿐입니다(Galaxy S10 5G,
+  Note10+, A80, S20+, S20 Ultra, LG V60, AQUOS R5G). Galaxy S25/S26·Pixel 10은 소프트웨어 Depth API만 있어
+  움직이는 손의 깊이에는 쓸 수 없습니다. 그래서 최신 폰에서도 손 깊이는 추정입니다.
 
 ## 문제 해결
 
@@ -517,3 +549,15 @@ JNI 한 번으로 넘기면, C++가 왼쪽/오른쪽 눈 FBO에 각각 그린 �
     "Show 2D landmarks"만 끔으로 두었습니다(원시 점이 손 모델 위에 겹쳐 보여 일반 사용에 방해). 충돌: 초광각과
     ARCore 6DoF는 동시에 안 되므로 초광각이 이깁니다(손 범위를 우선) — 단 폰이 초광각을 공개하지 않으면 ARCore(58번).
     이미 설치해 설정을 바꾼 적이 있으면 저장된 값이 우선합니다(기본값은 아직 바꾸지 않은 설정에만 적용).
+61. **기기 확인(CameraProbe)**: 초광각 접근, 후면 카메라 동시 사용, ToF, 60fps는 모델별 공식 문서가 없어(검색으로
+    S26도 확인 불가) 앱이 시작할 때 Camera2로 직접 조사합니다. 목록의 카메라 + 논리 카메라 뒤의 숨은 물리 카메라
+    (API 28+, `getPhysicalCameraIds`)의 화각, 하드웨어 레벨, 줌 비율 범위(API 30+), fps 범위, DEPTH_OUTPUT,
+    `getConcurrentCameraIds`(API 30+). ARCore는 세션을 만든 뒤 `isDepthModeSupported`와 ToF 구성 유무를 덧붙입니다.
+    카메라 권한 없이 되는 조회만 하므로 첫 실행에도 결과가 나옵니다. 보고서는 MediaStore로 다운로드 폴더에
+    저장(권한 불필요, 같은 이름의 이전 파일은 지우고 새로 씀). 숨은 물리 카메라·줌으로만 초광각이 되는 경우와 두 카메라
+    동시 사용은 실제 기기 결과를 보고 다음 단계에서 구현합니다(검증 없이 넣으면 카메라 열기 실패 위험).
+62. **Galaxy S26 프로필**: 모델 번호 SM-S942(S26) / SM-S947(S26+) / SM-S948(S26 Ultra)로 인식. 렌더 배율 1.0,
+    손 최대 60fps, 성능 governor 기본 켬. 카메라 오프셋은 실측이 아니라 본체 크기(149.6×71.7 / 158.4×75.8 /
+    163.6×78.1mm)와 갤럭시 S의 렌즈 배치(뒷면 왼쪽 위 세로 열의 가운데가 메인)로 추정: 가로(폰 위쪽이 왼쪽)에서
+    메인 카메라가 화면 중심보다 약 4.8–5.1cm 왼쪽, 2.2–2.3cm 위. S26/S26+ 한국판은 엑시노스 2600(Xclipse GPU)이라
+    MediaPipe GPU가 안 되면 기존처럼 CPU로 자동 전환합니다.

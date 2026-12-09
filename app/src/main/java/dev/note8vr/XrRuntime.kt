@@ -16,6 +16,7 @@ import dev.note8vr.render.FpsCounter
 import dev.note8vr.render.NativeBridge
 import dev.note8vr.shell.Shell
 import dev.note8vr.shell.ShellActions
+import dev.note8vr.system.CameraProbe
 import dev.note8vr.system.HingeMonitor
 import dev.note8vr.system.RootController
 import dev.note8vr.system.ThermalMonitor
@@ -74,6 +75,11 @@ class XrRuntime(
     /** Screen touch state (the VR box button presses the screen). */
     @Volatile var screenPressed = false
 
+    // Camera check results (set by the probe thread started in init; declared before init so the
+    // field initializers cannot overwrite them).
+    @Volatile private var probe: CameraProbe.Result? = null
+    @Volatile private var probeSavedTo: String? = null
+
     /** UI thread -> GL thread actions are posted here and run at the start of the next frame. */
     private val pending = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
 
@@ -88,6 +94,11 @@ class XrRuntime(
         }
         thermal.onLevelChanged = { applyThermal(it) }
         applyThermal(thermal.level)
+        Thread({
+            val r = CameraProbe.run(activity, settings.profile.label)
+            probe = r
+            probeSavedTo = CameraProbe.save(activity, r.report)
+        }, "camera-probe").start()
         shell = Shell(scene, panelHost, this, eyeHeight)
         handInput.onPalmUp = { shell.toggleLauncher(ctx.head) }
         scene.environment.passthroughDrawer = tracking::drawPassthrough
@@ -202,6 +213,17 @@ class XrRuntime(
         val h = surfaceHeight
         val full = maxOf(w, h) == maxOf(real.x, real.y) && minOf(w, h) == minOf(real.x, real.y)
         return "%dx%d %.0f Hz, surface %dx%d%s".format(real.x, real.y, d.refreshRate, w, h, if (full) "" else "  NOT FULL SCREEN")
+    }
+
+    override fun deviceCheck(): String = buildString {
+        val p = probe
+        if (p == null) {
+            append("checking cameras…")
+            return@buildString
+        }
+        p.summary.forEach { append(it).append('\n') }
+        append("ARCore: ").append(tracking.arCoreCapability ?: "starting…").append('\n')
+        append("Full report: ").append(probeSavedTo ?: "logcat note8vr.Probe (could not save a file)")
     }
 
     override fun rootStatus(): String = when (root.state) {
